@@ -34,6 +34,7 @@ private slots:
     void onTeacherSchedulesClicked();
     void onStudentSchedulesClicked();
     void onLoadScheduleClicked();
+    void onExportarExcelClicked();
     void onRespuestaRecibida(const QJsonObject& respuesta);
 
 private:
@@ -50,6 +51,7 @@ private:
     QPushButton* m_btnTeacherSchedules = nullptr;
     QPushButton* m_btnStudentSchedules = nullptr;
     QPushButton* m_btnLoadSchedule = nullptr;
+    QPushButton* m_btnExportExcel = nullptr;
     InternalClient* m_client = nullptr;
     QJsonObject m_pendingRequest;
     QString m_schedulesDir;

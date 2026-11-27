@@ -24,6 +24,7 @@ set(FRONTEND_SOURCES
 				src/views/schedule_generation_widget.cpp
 				src/widgets/combo_multiple.cpp
 				src/widgets/selector_materias.cpp
+				src/services/exportador_horarios_excel.cpp
 )
 
 # === CABECERAS DEL FRONTEND ===
@@ -53,6 +54,7 @@ set(FRONTEND_HEADERS
 				src/widgets/combo_multiple.hpp
 				src/widgets/selector_materias.hpp
 				src/services/generacion_tipos.hpp
+				src/services/exportador_horarios_excel.hpp
 )
 
 # La composición de la entrada del solver y su transporte IPC solo existen

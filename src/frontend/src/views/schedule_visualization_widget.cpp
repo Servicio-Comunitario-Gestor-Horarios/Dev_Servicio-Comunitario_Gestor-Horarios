@@ -9,6 +9,7 @@
 #include "teacher_schedule_dialog.hpp"
 #include "student_schedule_dialog.hpp"
 #include "schedule_theme.hpp"
+#include "services/exportador_horarios_excel.hpp"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -117,6 +118,37 @@ void ScheduleVisualizationWidget::setupUi()
     separator->setFrameShadow(QFrame::Sunken);
     separator->setStyleSheet("color: #e0e0e0; margin: 10px 0;");
     buttonsLayout->addWidget(separator);
+
+    // Botón: Exportar ambos horarios a Excel (archivos separados)
+    m_btnExportExcel = new QPushButton("📊  Exportar Horarios a Excel", buttonsContainer);
+    m_btnExportExcel->setCursor(Qt::PointingHandCursor);
+    m_btnExportExcel->setFixedSize(350, 60);
+    m_btnExportExcel->setToolTip(
+        "Crea Horarios_Profesores.xlsx y Horarios_Estudiantes.xlsx en la carpeta que elija.");
+    m_btnExportExcel->setStyleSheet(
+        "QPushButton {"
+        "   background-color: #2c3e50;"
+        "   color: white;"
+        "   border: none;"
+        "   border-radius: 10px;"
+        "   font-size: 16px;"
+        "   font-weight: bold;"
+        "   padding: 12px;"
+        "}"
+        "QPushButton:hover {"
+        "   background-color: #34495e;"
+        "}"
+        "QPushButton:pressed {"
+        "   background-color: #1b2631;"
+        "}"
+        "QPushButton:disabled {"
+        "   background-color: #bdbdbd;"
+        "   color: #9e9e9e;"
+        "}"
+    );
+    m_btnExportExcel->setEnabled(false);
+    connect(m_btnExportExcel, &QPushButton::clicked, this, &ScheduleVisualizationWidget::onExportarExcelClicked);
+    buttonsLayout->addWidget(m_btnExportExcel, 0, Qt::AlignCenter);
 
     // Botón: Cargar horarios desde archivo
     m_btnLoadSchedule = new QPushButton("📁  Cargar Horarios desde Archivo", buttonsContainer);
@@ -279,6 +311,49 @@ void ScheduleVisualizationWidget::onLoadScheduleClicked()
     ScheduleTheme::showStyledMessage(this, "Éxito", msg, false);
 }
 
+void ScheduleVisualizationWidget::onExportarExcelClicked()
+{
+    if (!m_hasLoadedData) {
+        ScheduleTheme::showStyledMessage(this, "Sin datos",
+            "No hay horarios cargados.\nPrimero cargue un archivo de horarios.", true);
+        return;
+    }
+
+    const QString directorio = QFileDialog::getExistingDirectory(
+        this,
+        "Seleccionar carpeta para exportar los horarios",
+        m_schedulesDir,
+        QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
+    if (directorio.isEmpty())
+        return;
+
+    // Un documento puede traer solo docentes o solo estudiantes; al exportar se
+    // unifican las dos partes para que ambos libros tengan la rejilla y la meta.
+    QJsonObject datos = m_loadedTeacherSchedules.isEmpty()
+                            ? m_loadedStudentSchedules
+                            : m_loadedTeacherSchedules;
+    for (const QString& clave : { QStringLiteral("teachers"), QStringLiteral("years"),
+                                  QStringLiteral("_cuadricula"), QStringLiteral("_meta") }) {
+        if (!datos.contains(clave) && m_loadedStudentSchedules.contains(clave))
+            datos.insert(clave, m_loadedStudentSchedules.value(clave));
+        if (!datos.contains(clave) && m_loadedTeacherSchedules.contains(clave))
+            datos.insert(clave, m_loadedTeacherSchedules.value(clave));
+    }
+
+    const ExportadorHorariosExcel::Resultado resultado =
+        ExportadorHorariosExcel::exportarTodo(datos, directorio);
+    if (!resultado.ok) {
+        ScheduleTheme::showStyledMessage(this, "Error de exportación",
+            "No se pudieron generar los archivos de Excel:\n" + resultado.error, true);
+        return;
+    }
+
+    ScheduleTheme::showStyledMessage(this, "Exportación completada",
+        QString("Los horarios se exportaron por separado en:\n\n"
+                "• %1\n• %2")
+            .arg(resultado.rutaProfesores, resultado.rutaEstudiantes), false);
+}
+
 void ScheduleVisualizationWidget::showTeacherSchedules(const QJsonObject& data)
 {
     TeacherScheduleDialog* dialog = new TeacherScheduleDialog(data, this);
@@ -360,6 +435,7 @@ void ScheduleVisualizationWidget::loadSchedules(const QJsonObject& datos)
 
     m_btnTeacherSchedules->setEnabled(m_loadedTeacherSchedules.contains("teachers"));
     m_btnStudentSchedules->setEnabled(m_loadedStudentSchedules.contains("years"));
+    m_btnExportExcel->setEnabled(m_hasLoadedData);
 }
 
 void ScheduleVisualizationWidget::sendRequest(const QString& op, const QJsonObject& payload)
@@ -417,6 +493,7 @@ void ScheduleVisualizationWidget::handleTeacherSchedulesResponse(const QJsonObje
                 m_btnStudentSchedules->setEnabled(true);
             }
         }
+        m_btnExportExcel->setEnabled(true);
         
         ScheduleTheme::showStyledMessage(this, "Horarios de Profesores",
             "Horarios de profesores recibidos del backend.\n"
@@ -430,6 +507,7 @@ void ScheduleVisualizationWidget::handleStudentSchedulesResponse(const QJsonObje
     if (respuesta.contains("data")) {
         m_loadedStudentSchedules = respuesta["data"].toObject();
         m_btnStudentSchedules->setEnabled(true);
+        m_btnExportExcel->setEnabled(true);
         m_hasLoadedData = true;
         
         ScheduleTheme::showStyledMessage(this, "Horarios de Estudiantes",
