@@ -614,25 +614,30 @@ bool SettingsDialog::guardarConfiguracionAvanzada() {
 
     // La duración debe encajar en TODOS los turnos y en la ventana de cada
     // evento: el generador la aplica siempre y un valor incompatible dejaría
-    // la generación inválida.
-    if (const auto turnos = m_nucleo->listarTurnos(); turnos.ok) {
-        for (const TurnoDTO& turno : turnos.valor) {
-            const QString error = errorDeEncaje(turno, duracion);
-            if (!error.isEmpty()) {
-                QMessageBox::warning(this, "Duración incompatible", error);
+    // la generación inválida. Si el usuario está editando turnos, se validan
+    // los nuevos (aún no están en la base).
+    QVector<TurnoDTO> turnosAValidar;
+    if (m_turnosModificados) {
+        turnosAValidar = m_turnos;
+    } else if (const auto turnos = m_nucleo->listarTurnos(); turnos.ok) {
+        turnosAValidar = turnos.valor;
+    }
+    for (const TurnoDTO& turno : turnosAValidar) {
+        const QString error = errorDeEncaje(turno, duracion);
+        if (!error.isEmpty()) {
+            QMessageBox::warning(this, "Duración incompatible", error);
+            return false;
+        }
+        for (const EventoDTO& evento : turno.eventos) {
+            if (!eventoDentroDeVentana(evento, turno, evento.despuesDeSlot, duracion)) {
+                QMessageBox::warning(
+                    this, "Duración incompatible",
+                    QStringLiteral("El evento «%1» del turno «%2» no cabe en su "
+                                   "franja con una hora académica de %3 min. "
+                                   "Ajuste la duración o el horario del evento.")
+                        .arg(evento.nombre, turno.nombre)
+                        .arg(duracion));
                 return false;
-            }
-            for (const EventoDTO& evento : turno.eventos) {
-                if (!eventoDentroDeVentana(evento, turno, evento.despuesDeSlot, duracion)) {
-                    QMessageBox::warning(
-                        this, "Duración incompatible",
-                        QStringLiteral("El evento «%1» del turno «%2» no cabe en su "
-                                       "franja con una hora académica de %3 min. "
-                                       "Ajuste la duración o el horario del evento.")
-                            .arg(evento.nombre, turno.nombre)
-                            .arg(duracion));
-                    return false;
-                }
             }
         }
     }
