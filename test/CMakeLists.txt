@@ -229,6 +229,12 @@ if(TARGET frontend AND TARGET backend)
 	target_include_directories(test_settings_dialog PRIVATE
 					${CMAKE_SOURCE_DIR}/src/frontend/src)
 
+	# Rejilla de docentes: columnas según los días planificados y refresco.
+	add_qtest(test_teacher_list_widget frontend/test_teacher_list_widget.cpp
+					frontend Qt6::Sql Qt6::Widgets)
+	target_include_directories(test_teacher_list_widget PRIVATE
+					${CMAKE_SOURCE_DIR}/src/frontend/src)
+
 	# Selectores de la vista de generación (años como desplegable múltiple y
 	# materias suplentes en rejilla) y los ajustes visuales de sus tablas.
 	if(TARGET seed)
