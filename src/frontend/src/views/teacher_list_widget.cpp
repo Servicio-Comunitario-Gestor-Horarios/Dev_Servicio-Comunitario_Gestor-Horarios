@@ -1,151 +1,205 @@
 /**
  * @file teacher_list_widget.cpp
- * @brief Implementación del listado de docentes con panel de pestañas, rejillas de disponibilidad/preferencias y gestión de asignaturas titulares/suplentes.
+ * @brief Docentes: CRUD, disponibilidad, preferencias y materias titulares/suplentes.
+ *
+ * Implementa las issues #94 y #95 con persistencia real:
+ *  - Rejilla de disponibilidad/preferencias construida con los turnos, los
+ *    eventos (recesos) y la duración de la hora académica de la base.
+ *  - Guardado atómico de disponibilidad, preferencias y materias.
  */
 
 #include "teacher_list_widget.hpp"
+
 #include "../forms/teacher_form_dialog.hpp"
 #include "backend/services/NucleoDatos.hpp"
-#include <QHBoxLayout>
-#include <QVBoxLayout>
-#include <QHeaderView>
-#include <QMessageBox>
+#include "services/preferencias_docente_ui.hpp"
+#include "widgets/selector_materias.hpp"
+
 #include <QApplication>
-#include <QTime>
-#include <QDebug>
-#include <QStyle>
-#include <QInputDialog>
+#include <QFrame>
+#include <QHash>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QListWidget>
+#include <QMap>
+#include <QMessageBox>
+#include <QTabWidget>
+#include <QVBoxLayout>
 
-// ==========================================
-// ESTRUCTURA AUXILIAR PARA FRANJAS REALES (#94)
-// ==========================================
-struct FranjaReal {
-    QString etiqueta;
-    bool esReceso;
-    QTime inicio;
-    QTime fin;
-};
+#include <algorithm>
 
-static QList<FranjaReal> construirFranjasReales(NucleoDatos* nucleo) {
-    QList<FranjaReal> franjas;
-    if (!nucleo) return franjas;
+namespace {
 
-    auto resTurnos = nucleo->listarTurnos();
-    if (!resTurnos.ok) {
-        qWarning() << "Error al cargar los turnos del colegio para la rejilla.";
-        return franjas;
-    }
+constexpr int kNumDias = 5;
 
-    for (const auto& turno : resTurnos.valor) {
-        if (turno.numSlots <= 0) continue;
-
-        int totalMinutos = turno.inicio.secsTo(turno.fin) / 60;
-        int totalMinutosRecesos = 0;
-
-        for (const auto& receso : turno.recesos) {
-            totalMinutosRecesos += receso.duracion;
-        }
-
-        int minutosClase = totalMinutos - totalMinutosRecesos;
-        int duracionSlot = minutosClase / turno.numSlots;
-
-        QTime horaActual = turno.inicio;
-        int slotContador = 0;
-
-        while (slotContador < turno.numSlots) {
-            FranjaReal franjaClase;
-            franjaClase.esReceso = false;
-            franjaClase.inicio = horaActual;
-            horaActual = horaActual.addSecs(duracionSlot * 60);
-            franjaClase.fin = horaActual;
-            franjaClase.etiqueta = QString("%1 - %2").arg(franjaClase.inicio.toString("HH:mm")).arg(franjaClase.fin.toString("HH:mm"));
-            franjas.append(franjaClase);
-
-            slotContador++;
-
-            for (const auto& receso : turno.recesos) {
-                if (receso.despuesDeSlot == slotContador) {
-                    FranjaReal franjaReceso;
-                    franjaReceso.esReceso = true;
-                    franjaReceso.inicio = horaActual;
-                    horaActual = horaActual.addSecs(receso.duracion * 60);
-                    franjaReceso.fin = horaActual;
-                    franjaReceso.etiqueta = QString("%1 - %2").arg(franjaReceso.inicio.toString("HH:mm")).arg(franjaReceso.fin.toString("HH:mm"));
-                    franjas.append(franjaReceso);
-                }
-            }
-        }
-    }
-    return franjas;
+/// Clave estable de una celda dentro de los conjuntos de estado.
+int claveCelda(int fila, int columna)
+{
+    return fila * 100 + columna;
 }
 
-static QStringList obtenerDiasLaborables() {
-    return {"Lunes", "Martes", "Miércoles", "Jueves", "Viernes"};
+QStringList diasLaborables()
+{
+    return {QStringLiteral("Lunes"), QStringLiteral("Martes"), QStringLiteral("Miércoles"),
+            QStringLiteral("Jueves"), QStringLiteral("Viernes")};
 }
 
-TeacherListWidget::TeacherListWidget(QWidget *parent) : QWidget(parent) {
+QStringList nombresDe(const QVector<MateriaAsignadaDTO>& materias)
+{
+    QStringList nombres;
+    for (const MateriaAsignadaDTO& materia : materias)
+        nombres << materia.nombre;
+    nombres.sort(Qt::CaseInsensitive);
+    return nombres;
+}
+
+QStringList turnosDelNucleo(NucleoDatos* nucleo)
+{
+    QStringList nombres;
+    if (const auto turnos = nucleo->listarTurnos(); turnos.ok) {
+        for (const TurnoDTO& turno : turnos.valor)
+            nombres << turno.nombre;
+    }
+    return nombres;
+}
+
+QStringList planesDelNucleo(NucleoDatos* nucleo)
+{
+    QStringList codigos;
+    if (const auto planes = nucleo->listarPlanes(); planes.ok) {
+        for (const PlanDTO& plan : planes.valor)
+            codigos << plan.codigo;
+    }
+    return codigos;
+}
+
+QVector<int> aniosDelNucleo(NucleoDatos* nucleo)
+{
+    QVector<int> anios;
+    if (const auto cursos = nucleo->listarCursos(); cursos.ok) {
+        for (const CursoDTO& curso : cursos.valor) {
+            if (curso.anio > 0 && !anios.contains(curso.anio))
+                anios.append(curso.anio);
+        }
+    }
+    std::sort(anios.begin(), anios.end());
+    return anios;
+}
+
+QMap<QString, QString> docentesExistentes(NucleoDatos* nucleo)
+{
+    QMap<QString, QString> mapa;
+    if (const auto docentes = nucleo->listarDocentes(); docentes.ok) {
+        for (const ProfesorDTO& docente : docentes.valor)
+            mapa.insert(docente.id, docente.nombre);
+    }
+    return mapa;
+}
+
+QColor colorReceso(bool oscuro)
+{
+    return oscuro ? QColor("#374151") : QColor("#E5E7EB");
+}
+
+QColor colorDisponible()
+{
+    return QColor("#A7F3D0");
+}
+
+QColor colorNoDisponible()
+{
+    return QColor("#FECACA");
+}
+
+QColor colorPreferida()
+{
+    return QColor("#FDE68A");
+}
+
+QColor colorEvitada()
+{
+    return QColor("#FED7AA");
+}
+
+QColor colorVacia(bool oscuro)
+{
+    return oscuro ? QColor("#1e1e1e") : QColor("#FFFFFF");
+}
+
+/// ¿La franja persistida cubre por completo el bloque indicado?
+bool franjaCubre(const FranjaHoraria& franja, int dia, const QTime& inicio, const QTime& fin)
+{
+    return franja.dia == dia && franja.inicio <= inicio && franja.fin >= fin;
+}
+
+} // namespace
+
+TeacherListWidget::TeacherListWidget(QWidget* parent)
+    : QWidget(parent)
+{
     setupUi();
 }
 
-void TeacherListWidget::setClient(InternalClient* client) {
+void TeacherListWidget::setClient(InternalClient* client)
+{
     m_client = client;
 }
 
-void TeacherListWidget::setNucleoDatos(NucleoDatos* nucleo) {
+void TeacherListWidget::setNucleoDatos(NucleoDatos* nucleo)
+{
     m_nucleo = nucleo;
-    construirRejillasDinamicas();
+    m_cedulaActual.clear();
+    m_filaActual = -1;
+    construirRejillas();
+    limpiarPanelDocente();
     cargarDocentes();
 }
 
-void TeacherListWidget::setupUi() {
-    QHBoxLayout *mainLayout = new QHBoxLayout(this);
+void TeacherListWidget::setupUi()
+{
+    auto* mainLayout = new QHBoxLayout(this);
     mainLayout->setContentsMargins(30, 30, 30, 30);
     mainLayout->setSpacing(25);
 
-    // ==========================================
-    // LADO IZQUIERDO: CONTROLES Y TABLA
-    // ==========================================
-    QWidget *leftWidget = new QWidget(this);
-    leftWidget->setObjectName("TeacherLeftWidget");
-    QVBoxLayout *leftLayout = new QVBoxLayout(leftWidget);
+    // ── Columna izquierda: listado y CRUD ─────────────────────────────────
+    auto* leftWidget = new QWidget(this);
+    leftWidget->setObjectName(QStringLiteral("TeacherLeftWidget"));
+    auto* leftLayout = new QVBoxLayout(leftWidget);
     leftLayout->setContentsMargins(0, 0, 0, 0);
 
-    QHBoxLayout *topSectionLayout = new QHBoxLayout();
-    QVBoxLayout *textLayout = new QVBoxLayout();
+    auto* topSectionLayout = new QHBoxLayout();
+    auto* textLayout = new QVBoxLayout();
 
-    QLabel *titulo = new QLabel("Gestión de Docentes", leftWidget);
-    titulo->setObjectName("TeacherTitle");
-    titulo->setStyleSheet("font-size: 24px; font-weight: bold; color: #111827;");
+    auto* titulo = new QLabel(QStringLiteral("Gestión de Docentes"), leftWidget);
+    titulo->setObjectName(QStringLiteral("TeacherTitle"));
+    titulo->setWordWrap(true);
+    titulo->setMinimumWidth(0);
 
-    QLabel *subtitulo = new QLabel("Administra la información, disponibilidad y preferencias del personal", leftWidget);
-    subtitulo->setObjectName("TeacherSub");
-    subtitulo->setStyleSheet("font-size: 14px; color: #6b7280;");
+    auto* subtitulo = new QLabel(
+        QStringLiteral("Administra la información, disponibilidad y materias del personal académico"),
+        leftWidget);
+    subtitulo->setObjectName(QStringLiteral("TeacherSub"));
+    // Sin ajuste de linea el texto impone su ancho completo como minimo y la
+    // ventana no puede encogerse ni maximizarse dentro de la pantalla.
+    subtitulo->setWordWrap(true);
+    subtitulo->setMinimumWidth(0);
 
     textLayout->addWidget(titulo);
     textLayout->addWidget(subtitulo);
 
-    m_registerButton = new QPushButton("+ Registrar Docente", leftWidget);
-    m_registerButton->setObjectName("TeacherRegBtn");
+    m_registerButton = new QPushButton(QStringLiteral("+ Registrar Docente"), leftWidget);
+    m_registerButton->setObjectName(QStringLiteral("TeacherRegBtn"));
     m_registerButton->setCursor(Qt::PointingHandCursor);
-    m_registerButton->setStyleSheet(
-        "QPushButton { background-color: #1a237e; color: white; font-weight: bold; "
-        "padding: 10px 20px; border-radius: 6px; font-size: 14px; } "
-        "QPushButton:hover { background-color: #283593; }");
 
     topSectionLayout->addLayout(textLayout);
     topSectionLayout->addStretch();
     topSectionLayout->addWidget(m_registerButton, 0, Qt::AlignVCenter);
 
     m_table = new QTableWidget(0, 6, leftWidget);
-    m_table->setObjectName("TeacherTable");
-    m_table->setHorizontalHeaderLabels({"Cédula/ID", "Nombre", "Email", "Teléfono", "Materias", "Acciones"});
-    m_table->setStyleSheet(
-        "QTableWidget { background-color: white; border-radius: 8px; border: 1px solid #e0e0e0; color: #334155; }"
-        "QHeaderView::section { background-color: white; font-weight: bold; color: #374151; "
-        "border: none; border-bottom: 1px solid #e0e0e0; padding: 12px; }"
-        "QTableWidget::item { border-bottom: 1px solid #f3f4f6; padding: 5px; }"
-        "QTableWidget::item:selected { background-color: #e0e7ff; color: #1e1b4b; }"
-        );
+    m_table->setObjectName(QStringLiteral("TeacherTable"));
+    m_table->setHorizontalHeaderLabels(
+        {QStringLiteral("Cédula"), QStringLiteral("Nombre"), QStringLiteral("Email"),
+         QStringLiteral("Teléfono"), QStringLiteral("Materias"), QStringLiteral("Acciones")});
 
     m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
@@ -163,460 +217,409 @@ void TeacherListWidget::setupUi() {
     leftLayout->addSpacing(20);
     leftLayout->addWidget(m_table);
 
-    // ==========================================
-    // LADO DERECHO: PANEL DE DETALLES (TABS)
-    // ==========================================
-    QFrame *rightPanel = new QFrame(this);
-    rightPanel->setObjectName("TeacherRightPanel");
-    rightPanel->setMinimumWidth(480);
-    rightPanel->setMaximumWidth(550);
-    rightPanel->setStyleSheet("QFrame#TeacherRightPanel { background-color: white; border-radius: 12px; border: 1px solid #e0e0e0; }");
+    // ── Columna derecha: pestañas de la ficha ─────────────────────────────
+    auto* rightPanel = new QFrame(this);
+    rightPanel->setObjectName(QStringLiteral("TeacherRightPanel"));
+    // Minimo holgado pero no rigido: 520 px impedia encajar la vista en
+    // portatiles y en pantallas con escalado.
+    rightPanel->setMinimumWidth(340);
+    rightPanel->setMaximumWidth(640);
 
-    QVBoxLayout *rightLayout = new QVBoxLayout(rightPanel);
+    auto* rightLayout = new QVBoxLayout(rightPanel);
     rightLayout->setContentsMargins(20, 20, 20, 20);
-    rightLayout->setSpacing(15);
+    rightLayout->setSpacing(14);
 
-    setupPanelDerecho(rightLayout);
+    m_detalleNombre = new QLabel(QStringLiteral("Detalles del Docente"), rightPanel);
+    m_detalleNombre->setObjectName(QStringLiteral("DetailTitle"));
+    m_detalleNombre->setWordWrap(true);
+    m_detalleNombre->setMinimumWidth(0);
+    m_detalleNombre->setAlignment(Qt::AlignHCenter);
+    rightLayout->addWidget(m_detalleNombre);
 
-    mainLayout->addWidget(leftWidget, 7);
-    mainLayout->addWidget(rightPanel, 4);
+    m_tabs = new QTabWidget(rightPanel);
+    m_tabs->setObjectName(QStringLiteral("TeacherTabs"));
 
-    connect(m_registerButton, &QPushButton::clicked, this, &TeacherListWidget::abrirFormularioNuevo);
-    connect(m_table, &QTableWidget::cellClicked, this, [this](int row, int /*col*/) {
-        m_table->selectRow(row);
-        onDocenteSeleccionado();
-    });
-}
+    // Pestaña: disponibilidad
+    auto* pageDisp = new QWidget(m_tabs);
+    auto* layDisp = new QVBoxLayout(pageDisp);
+    layDisp->setContentsMargins(6, 10, 6, 4);
+    layDisp->setSpacing(8);
 
-void TeacherListWidget::setupPanelDerecho(QVBoxLayout* rightLayout) {
-    m_detalleNombre = new QLabel("Seleccione un docente", this);
-    m_detalleNombre->setObjectName("DetailTitle");
-    m_detalleNombre->setStyleSheet("font-size: 18px; font-weight: bold; color: #111827;");
-    rightLayout->addWidget(m_detalleNombre, 0, Qt::AlignHCenter);
+    auto* ayudaDisp = new QLabel(
+        QStringLiteral("Haz clic en las horas en las que el docente no puede dar clase. "
+                       "Verde = disponible · Rojo = no disponible."),
+        pageDisp);
+    ayudaDisp->setObjectName(QStringLiteral("TeacherHelp"));
+    ayudaDisp->setWordWrap(true);
+    layDisp->addWidget(ayudaDisp);
 
-    QHBoxLayout *tabsLayout = new QHBoxLayout();
-    tabsLayout->setSpacing(0);
+    auto* accionesDisp = new QHBoxLayout();
+    auto* btnTodoDisponible = new QPushButton(QStringLiteral("Marcar todo disponible"), pageDisp);
+    btnTodoDisponible->setObjectName(QStringLiteral("TeacherManageButton"));
+    btnTodoDisponible->setCursor(Qt::PointingHandCursor);
+    accionesDisp->addWidget(btnTodoDisponible);
+    accionesDisp->addStretch();
+    layDisp->addLayout(accionesDisp);
 
-    m_btnTabDisponibilidad = new QPushButton("Disponibilidad", this);
-    m_btnTabPreferencias = new QPushButton("Preferencias", this);
-    m_btnTabAsignaturas = new QPushButton("Asignaturas", this);
+    m_gridDisponibilidad = new QTableWidget(0, kNumDias, pageDisp);
+    m_gridDisponibilidad->setObjectName(QStringLiteral("AvailabilityGrid"));
+    m_gridDisponibilidad->setHorizontalHeaderLabels(diasLaborables());
+    m_gridDisponibilidad->verticalHeader()->setMinimumWidth(110);
+    m_gridDisponibilidad->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+    m_gridDisponibilidad->verticalHeader()->setDefaultSectionSize(28);
+    m_gridDisponibilidad->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_gridDisponibilidad->horizontalHeader()->setMinimumSectionSize(40);
+    m_gridDisponibilidad->horizontalHeader()->setMinimumHeight(30);
+    // Retícula visible: sin ella las celdas parecen un panel único hasta que se
+    // pinta una. `gridline-color` se ajusta por tema en `actualizarTema`.
+    m_gridDisponibilidad->setShowGrid(true);
+    m_gridDisponibilidad->setGridStyle(Qt::SolidLine);
+    m_gridDisponibilidad->setSelectionMode(QAbstractItemView::NoSelection);
+    m_gridDisponibilidad->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    layDisp->addWidget(m_gridDisponibilidad, 1);
 
-    QString tabStyle = "QPushButton { border: none; background: transparent; font-weight: bold; color: #6b7280; padding: 10px; border-bottom: 3px solid transparent; } "
-                       "QPushButton:hover { color: #111827; }";
-    m_btnTabDisponibilidad->setStyleSheet(tabStyle);
-    m_btnTabPreferencias->setStyleSheet(tabStyle);
-    m_btnTabAsignaturas->setStyleSheet(tabStyle);
+    auto* leyendaDisp = new QHBoxLayout();
+    auto anadirLeyenda = [](QHBoxLayout* fila, const QString& color, const QString& texto,
+                            QWidget* padre) {
+        auto* swatch = new QLabel(padre);
+        swatch->setFixedSize(16, 10);
+        swatch->setStyleSheet(QStringLiteral("background-color: %1; border-radius: 2px;")
+                                  .arg(color));
+        auto* label = new QLabel(texto, padre);
+        label->setObjectName(QStringLiteral("TeacherLegendText"));
+        label->setMinimumWidth(0);
+        // La leyenda debe verse completa, pero sin imponer el ancho de todo el
+        // texto a la columna derecha: al partir palabras el ancho mínimo queda
+        // acotado al de la palabra mas larga.
+        label->setWordWrap(true);
+        label->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+        fila->addWidget(swatch);
+        fila->addWidget(label);
+    };
+    leyendaDisp->addStretch();
+    anadirLeyenda(leyendaDisp, colorDisponible().name(), QStringLiteral("Disponible"), pageDisp);
+    leyendaDisp->addSpacing(14);
+    anadirLeyenda(leyendaDisp, colorNoDisponible().name(), QStringLiteral("No disponible"), pageDisp);
+    leyendaDisp->addStretch();
+    layDisp->addLayout(leyendaDisp);
 
-    m_btnTabDisponibilidad->setCursor(Qt::PointingHandCursor);
-    m_btnTabPreferencias->setCursor(Qt::PointingHandCursor);
-    m_btnTabAsignaturas->setCursor(Qt::PointingHandCursor);
+    // Pestaña: horas preferidas
+    auto* pagePref = new QWidget(m_tabs);
+    auto* layPref = new QVBoxLayout(pagePref);
+    layPref->setContentsMargins(6, 10, 6, 4);
+    layPref->setSpacing(8);
 
-    tabsLayout->addWidget(m_btnTabDisponibilidad);
-    tabsLayout->addWidget(m_btnTabPreferencias);
-    tabsLayout->addWidget(m_btnTabAsignaturas);
-    rightLayout->addLayout(tabsLayout);
+    auto* ayudaPref = new QLabel(
+        QStringLiteral("Marca las horas que el docente prefiere. Las horas no disponibles "
+                       "aparecen bloqueadas y no se pueden marcar."),
+        pagePref);
+    ayudaPref->setObjectName(QStringLiteral("TeacherHelp"));
+    ayudaPref->setWordWrap(true);
+    layPref->addWidget(ayudaPref);
 
-    m_stackedViews = new QStackedWidget(this);
+    m_gridPreferencias = new QTableWidget(0, kNumDias, pagePref);
+    m_gridPreferencias->setObjectName(QStringLiteral("PreferencesGrid"));
+    m_gridPreferencias->setHorizontalHeaderLabels(diasLaborables());
+    m_gridPreferencias->verticalHeader()->setMinimumWidth(110);
+    m_gridPreferencias->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+    m_gridPreferencias->verticalHeader()->setDefaultSectionSize(28);
+    m_gridPreferencias->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_gridPreferencias->horizontalHeader()->setMinimumSectionSize(40);
+    m_gridPreferencias->horizontalHeader()->setMinimumHeight(30);
+    m_gridPreferencias->setShowGrid(true);
+    m_gridPreferencias->setGridStyle(Qt::SolidLine);
+    m_gridPreferencias->setSelectionMode(QAbstractItemView::NoSelection);
+    m_gridPreferencias->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    layPref->addWidget(m_gridPreferencias, 1);
 
-    // Vista 0: Disponibilidad
-    QWidget* pageDisp = new QWidget();
-    QVBoxLayout* layDisp = new QVBoxLayout(pageDisp);
-    layDisp->setContentsMargins(0,0,0,0);
-    QLabel* helpDisp = new QLabel("Haz clic en las franjas donde el docente NO está disponible para dar clase.");
-    helpDisp->setWordWrap(true);
-    helpDisp->setStyleSheet("color: #6b7280; font-size: 12px; font-style: italic;");
-    m_gridDisponibilidad = new QTableWidget(this);
-    layDisp->addWidget(helpDisp);
-    layDisp->addWidget(m_gridDisponibilidad);
+    auto* leyendaPref = new QHBoxLayout();
+    leyendaPref->addStretch();
+    anadirLeyenda(leyendaPref, colorPreferida().name(), QStringLiteral("Preferida"), pagePref);
+    leyendaPref->addSpacing(14);
+    anadirLeyenda(leyendaPref, colorEvitada().name(), QStringLiteral("Evitada"), pagePref);
+    leyendaPref->addSpacing(14);
+    anadirLeyenda(leyendaPref, colorReceso(false).name(), QStringLiteral("No disponible"), pagePref);
+    leyendaPref->addStretch();
+    layPref->addLayout(leyendaPref);
 
-    // Vista 1: Preferencias
-    QWidget* pagePref = new QWidget();
-    QVBoxLayout* layPref = new QVBoxLayout(pagePref);
-    layPref->setContentsMargins(0,0,0,0);
-    QLabel* helpPref = new QLabel("Haz clic en las franjas que el docente PREFIERE. (Horas no disponibles bloqueadas).");
-    helpPref->setWordWrap(true);
-    helpPref->setStyleSheet("color: #6b7280; font-size: 12px; font-style: italic;");
-    m_gridPreferencias = new QTableWidget(this);
-    layPref->addWidget(helpPref);
-    layPref->addWidget(m_gridPreferencias);
-
-    // Vista 2: Asignaturas (#95 Titulares / Suplentes)
-    QWidget* pageAsig = new QWidget();
-    QVBoxLayout* layAsig = new QVBoxLayout(pageAsig);
-    layAsig->setContentsMargins(10, 10, 10, 10);
+    // Pestaña: materias titulares/suplentes
+    auto* pageAsig = new QWidget(m_tabs);
+    auto* layAsig = new QVBoxLayout(pageAsig);
+    layAsig->setContentsMargins(6, 10, 6, 4);
     layAsig->setSpacing(8);
 
-    m_avisoSinMaterias = new QLabel("⚠️ Sin materias asignadas: este docente no podrá usarse en la generación.", pageAsig);
-    m_avisoSinMaterias->setStyleSheet("color: #d97706; background-color: #fef3c7; border: 1px solid #f59e0b; border-radius: 4px; padding: 6px; font-size: 11px; font-weight: bold;");
-    layAsig->addWidget(m_avisoSinMaterias);
+    auto* ayudaAsig = new QLabel(
+        QStringLiteral("Gestiona las materias que el docente dicta y aquellas en las que "
+                       "puede actuar como suplente. Una materia no puede estar en las dos listas."),
+        pageAsig);
+    ayudaAsig->setObjectName(QStringLiteral("TeacherHelp"));
+    ayudaAsig->setWordWrap(true);
+    layAsig->addWidget(ayudaAsig);
 
-    QLabel* lblTit = new QLabel("Asignaturas Titulares:", pageAsig);
-    lblTit->setStyleSheet("font-weight: bold; color: #111827; font-size: 12px;");
-    m_listTitulares = new QListWidget(pageAsig);
-    m_listTitulares->setMaximumHeight(110);
-    m_btnEditarTitulares = new QPushButton("Gestionar Titulares", pageAsig);
-    m_btnEditarTitulares->setCursor(Qt::PointingHandCursor);
-    m_btnEditarTitulares->setStyleSheet("background-color: #f3f4f6; color: #374151; font-weight: bold; padding: 6px; border-radius: 4px; border: 1px solid #d1d5db;");
-
-    QLabel* lblSup = new QLabel("Asignaturas Suplentes:", pageAsig);
-    lblSup->setStyleSheet("font-weight: bold; color: #111827; font-size: 12px;");
-    m_listSuplentes = new QListWidget(pageAsig);
-    m_listSuplentes->setMaximumHeight(110);
-    m_btnEditarSuplentes = new QPushButton("Gestionar Suplentes", pageAsig);
-    m_btnEditarSuplentes->setCursor(Qt::PointingHandCursor);
-    m_btnEditarSuplentes->setStyleSheet("background-color: #f3f4f6; color: #374151; font-weight: bold; padding: 6px; border-radius: 4px; border: 1px solid #d1d5db;");
-
+    auto* lblTit = new QLabel(QStringLiteral("Materias que dicta (titular):"), pageAsig);
+    lblTit->setObjectName(QStringLiteral("TeacherSectionTitle"));
+    lblTit->setWordWrap(true);
+    lblTit->setMinimumWidth(0);
     layAsig->addWidget(lblTit);
-    layAsig->addWidget(m_listTitulares);
-    layAsig->addWidget(m_btnEditarTitulares);
+
+    m_listTitulares = new QListWidget(pageAsig);
+    m_listTitulares->setObjectName(QStringLiteral("TeacherTitulares"));
+    m_listTitulares->setSelectionMode(QAbstractItemView::NoSelection);
+    layAsig->addWidget(m_listTitulares, 1);
+
+    m_btnGestionarTitulares = new QPushButton(QStringLiteral("Gestionar titulares"), pageAsig);
+    m_btnGestionarTitulares->setObjectName(QStringLiteral("TeacherManageButton"));
+    m_btnGestionarTitulares->setCursor(Qt::PointingHandCursor);
+    layAsig->addWidget(m_btnGestionarTitulares);
+
+    m_avisoMaterias = new QLabel(
+        QStringLiteral("Sin materias asignadas: este docente no podrá usarse en la generación."),
+        pageAsig);
+    m_avisoMaterias->setObjectName(QStringLiteral("TeacherWarning"));
+    m_avisoMaterias->setWordWrap(true);
+    m_avisoMaterias->setVisible(false);
+    layAsig->addWidget(m_avisoMaterias);
+
+    auto* lblSup = new QLabel(QStringLiteral("Materias en las que puede ser suplente:"), pageAsig);
+    lblSup->setObjectName(QStringLiteral("TeacherSectionTitle"));
+    lblSup->setWordWrap(true);
+    lblSup->setMinimumWidth(0);
     layAsig->addWidget(lblSup);
-    layAsig->addWidget(m_listSuplentes);
-    layAsig->addWidget(m_btnEditarSuplentes);
-    layAsig->addStretch();
 
-    m_stackedViews->addWidget(pageDisp);
-    m_stackedViews->addWidget(pagePref);
-    m_stackedViews->addWidget(pageAsig);
-    rightLayout->addWidget(m_stackedViews);
+    m_listSuplentes = new QListWidget(pageAsig);
+    m_listSuplentes->setObjectName(QStringLiteral("TeacherSuplentes"));
+    m_listSuplentes->setSelectionMode(QAbstractItemView::NoSelection);
+    layAsig->addWidget(m_listSuplentes, 1);
 
-    // Panel de Guardado
-    m_panelGuardado = new QWidget(this);
-    QHBoxLayout* layGuardado = new QHBoxLayout(m_panelGuardado);
-    layGuardado->setContentsMargins(0, 10, 0, 0);
+    m_btnGestionarSuplentes = new QPushButton(QStringLiteral("Gestionar suplentes"), pageAsig);
+    m_btnGestionarSuplentes->setObjectName(QStringLiteral("TeacherManageButton"));
+    m_btnGestionarSuplentes->setCursor(Qt::PointingHandCursor);
+    layAsig->addWidget(m_btnGestionarSuplentes);
 
-    m_btnDescartar = new QPushButton("Descartar cambios", this);
-    m_btnDescartar->setStyleSheet("background-color: #f3f4f6; color: #374151; font-weight: bold; padding: 10px; border-radius: 6px; border: 1px solid #d1d5db;");
+    m_tabs->addTab(pageDisp, QStringLiteral("Disponibilidad"));
+    m_tabs->addTab(pagePref, QStringLiteral("Horas preferidas"));
+    m_tabs->addTab(pageAsig, QStringLiteral("Asignaturas"));
+    rightLayout->addWidget(m_tabs, 1);
+
+    // Barra de guardado
+    m_panelGuardado = new QWidget(rightPanel);
+    auto* layGuardado = new QHBoxLayout(m_panelGuardado);
+    layGuardado->setContentsMargins(0, 0, 0, 0);
+    layGuardado->setSpacing(10);
+
+    m_estadoGuardado = new QLabel(QStringLiteral("Selecciona un docente"), m_panelGuardado);
+    m_estadoGuardado->setObjectName(QStringLiteral("TeacherStatus"));
+    // El estado puede envolverse: asi su texto no ensancha la barra de guardado
+    // por encima del panel cuando la ventana es estrecha.
+    m_estadoGuardado->setWordWrap(true);
+    m_estadoGuardado->setMinimumWidth(0);
+
+    m_btnDescartar = new QPushButton(QStringLiteral("Descartar cambios"), m_panelGuardado);
+    m_btnDescartar->setObjectName(QStringLiteral("TeacherDiscardButton"));
     m_btnDescartar->setCursor(Qt::PointingHandCursor);
 
-    m_btnGuardar = new QPushButton("Guardar Cambios", this);
-    m_btnGuardar->setStyleSheet("background-color: #1a237e; color: white; font-weight: bold; padding: 10px; border-radius: 6px;");
+    m_btnGuardar = new QPushButton(QStringLiteral("Guardar"), m_panelGuardado);
+    m_btnGuardar->setObjectName(QStringLiteral("TeacherSaveButton"));
     m_btnGuardar->setCursor(Qt::PointingHandCursor);
+    m_btnGuardar->setDefault(true);
 
-    layGuardado->addStretch();
+    layGuardado->addWidget(m_estadoGuardado, 1);
     layGuardado->addWidget(m_btnDescartar);
     layGuardado->addWidget(m_btnGuardar);
     rightLayout->addWidget(m_panelGuardado);
-    m_panelGuardado->setVisible(false);
 
-    connect(m_btnTabDisponibilidad, &QPushButton::clicked, this, [this](){ cambiarPestana(0); });
-    connect(m_btnTabPreferencias, &QPushButton::clicked, this, [this](){ cambiarPestana(1); });
-    connect(m_btnTabAsignaturas, &QPushButton::clicked, this, [this](){ cambiarPestana(2); });
-    connect(m_gridDisponibilidad, &QTableWidget::cellClicked, this, &TeacherListWidget::onDisponibilidadCellClicked);
-    connect(m_gridPreferencias, &QTableWidget::cellClicked, this, &TeacherListWidget::onPreferenciasCellClicked);
-    connect(m_btnEditarTitulares, &QPushButton::clicked, this, &TeacherListWidget::onEditarTitularesClicked);
-    connect(m_btnEditarSuplentes, &QPushButton::clicked, this, &TeacherListWidget::onEditarSuplentesClicked);
+    mainLayout->addWidget(leftWidget, 7);
+    mainLayout->addWidget(rightPanel, 5);
+
+    // ── Conexiones ────────────────────────────────────────────────────────
+    connect(m_registerButton, &QPushButton::clicked,
+            this, &TeacherListWidget::abrirFormularioNuevo);
+    connect(m_table, &QTableWidget::cellClicked, this, [this](int row, int) {
+        m_table->selectRow(row);
+        onDocenteSeleccionado();
+    });
+    connect(m_gridDisponibilidad, &QTableWidget::cellClicked,
+            this, &TeacherListWidget::onDisponibilidadCellClicked);
+    connect(m_gridPreferencias, &QTableWidget::cellClicked,
+            this, &TeacherListWidget::onPreferenciasCellClicked);
+    connect(btnTodoDisponible, &QPushButton::clicked, this, [this]() {
+        if (m_cedulaActual.isEmpty() || m_filas.isEmpty())
+            return;
+        m_noDisponible.clear();
+        repintarRejillas();
+        actualizarEstadoCambios();
+    });
+    connect(m_btnGestionarTitulares, &QPushButton::clicked,
+            this, &TeacherListWidget::gestionarTitulares);
+    connect(m_btnGestionarSuplentes, &QPushButton::clicked,
+            this, &TeacherListWidget::gestionarSuplentes);
     connect(m_btnGuardar, &QPushButton::clicked, this, &TeacherListWidget::guardarCambios);
     connect(m_btnDescartar, &QPushButton::clicked, this, &TeacherListWidget::descartarCambios);
 
-    cambiarPestana(0);
+    actualizarEstadoCambios();
 }
 
-void TeacherListWidget::construirRejillasDinamicas() {
-    QList<FranjaReal> franjas = construirFranjasReales(m_nucleo);
-    QStringList dias = obtenerDiasLaborables();
+void TeacherListWidget::construirRejillas()
+{
+    m_filas.clear();
+    m_gridConstruida = false;
 
-    auto configurarRejilla = [this, franjas, dias](QTableWidget* grid) {
-        grid->clear();
-        grid->setRowCount(franjas.size());
-        grid->setColumnCount(dias.size());
-        grid->setHorizontalHeaderLabels(dias);
+    if (!m_gridDisponibilidad || !m_gridPreferencias)
+        return;
 
-        QStringList etiquetasVerticales;
-        for (int r = 0; r < franjas.size(); ++r) {
-            etiquetasVerticales << franjas[r].etiqueta;
-        }
-        grid->setVerticalHeaderLabels(etiquetasVerticales);
+    m_gridDisponibilidad->setRowCount(0);
+    m_gridPreferencias->setRowCount(0);
 
-        grid->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-        grid->verticalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-        grid->verticalHeader()->setMinimumWidth(85);
+    if (!m_nucleo)
+        return;
 
-        grid->setSelectionMode(QAbstractItemView::SingleSelection);
-        grid->setFocusPolicy(Qt::NoFocus);
-        grid->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    int duracion = 35;
+    if (const auto config = m_nucleo->configuracionHoraria(); config.ok)
+        duracion = config.valor.duracionMinutos;
+    if (duracion <= 0)
+        duracion = 35;
 
-        for (int r = 0; r < franjas.size(); ++r) {
-            if (franjas[r].esReceso) {
-                grid->setSpan(r, 0, 1, dias.size());
-                QTableWidgetItem *item = new QTableWidgetItem("RECESO");
-                item->setTextAlignment(Qt::AlignCenter);
-                item->setBackground(QColor(229, 231, 235));
-                item->setForeground(QColor(107, 114, 128));
-                item->setFlags(item->flags() & ~Qt::ItemIsEnabled);
-                grid->setItem(r, 0, item);
-            } else {
-                for (int c = 0; c < dias.size(); ++c) {
-                    QTableWidgetItem *item = new QTableWidgetItem();
-                    grid->setItem(r, c, item);
-                }
+    QVector<TurnoDTO> turnos;
+    if (const auto resultado = m_nucleo->listarTurnos(); resultado.ok)
+        turnos = resultado.valor;
+
+    std::sort(turnos.begin(), turnos.end(), [](const TurnoDTO& a, const TurnoDTO& b) {
+        if (a.inicio == b.inicio)
+            return a.nombre < b.nombre;
+        return a.inicio < b.inicio;
+    });
+
+    QSet<QString> bloquesVistos;
+    for (const TurnoDTO& turno : turnos) {
+        if (!turno.inicio.isValid() || turno.numSlots <= 0)
+            continue;
+
+        QTime horaReal = turno.inicio;
+
+        for (int slot = 0; slot < turno.numSlots; ++slot) {
+            FilaRejilla fila;
+            fila.receso = false;
+            fila.turno = turno.nombre;
+            fila.slot = slot;
+            fila.inicioSlot = turno.inicio.addSecs(slot * duracion * 60);
+            fila.finSlot = fila.inicioSlot.addSecs(duracion * 60);
+
+            const QTime finReal = horaReal.addSecs(duracion * 60);
+            fila.etiqueta = QStringLiteral("%1 - %2")
+                                .arg(horaReal.toString(QStringLiteral("HH:mm")),
+                                     finReal.toString(QStringLiteral("HH:mm")));
+
+            const QString claveBloque =
+                fila.inicioSlot.toString(QStringLiteral("HH:mm")) + QLatin1Char('|')
+                + fila.finSlot.toString(QStringLiteral("HH:mm"));
+            if (!bloquesVistos.contains(claveBloque)) {
+                bloquesVistos.insert(claveBloque);
+                m_filas.append(fila);
             }
-        }
-    };
 
-    configurarRejilla(m_gridDisponibilidad);
-    configurarRejilla(m_gridPreferencias);
-}
+            horaReal = finReal;
 
-void TeacherListWidget::repintarRejillas() {
-    QList<FranjaReal> franjas = construirFranjasReales(m_nucleo);
-    int cols = m_gridDisponibilidad->columnCount();
+            for (const EventoDTO& evento : turno.eventos) {
+                if (evento.despuesDeSlot != slot + 1 || evento.duracion <= 0)
+                    continue;
 
-    for (int r = 0; r < franjas.size(); ++r) {
-        if (franjas[r].esReceso) continue;
-
-        for (int c = 0; c < cols; ++c) {
-            CeldaRejilla celda(r, c);
-
-            QTableWidgetItem* itemDisp = m_gridDisponibilidad->item(r, c);
-            if (m_noDisponibleModificado.contains(celda)) {
-                itemDisp->setBackground(QColor(254, 202, 202));
-                itemDisp->setText("✖");
-                itemDisp->setForeground(QColor(153, 27, 27));
-            } else {
-                itemDisp->setBackground(QColor(167, 243, 208));
-                itemDisp->setText("");
+                FilaRejilla receso;
+                receso.receso = true;
+                receso.turno = turno.nombre;
+                receso.inicioSlot = QTime();
+                receso.finSlot = QTime();
+                const QTime finEvento = horaReal.addSecs(evento.duracion * 60);
+                const QString nombreEvento = evento.nombre.isEmpty()
+                                                 ? QStringLiteral("Evento")
+                                                 : evento.nombre;
+                receso.etiqueta = QStringLiteral("%1  %2 - %3")
+                                      .arg(nombreEvento,
+                                           horaReal.toString(QStringLiteral("HH:mm")),
+                                           finEvento.toString(QStringLiteral("HH:mm")));
+                m_filas.append(receso);
+                horaReal = finEvento;
             }
-            itemDisp->setTextAlignment(Qt::AlignCenter);
-            itemDisp->setFont(QFont("Arial", 10, QFont::Bold));
-
-            QTableWidgetItem* itemPref = m_gridPreferencias->item(r, c);
-            if (m_noDisponibleModificado.contains(celda)) {
-                itemPref->setBackground(QColor(229, 231, 235));
-                itemPref->setText("Bloq.");
-                itemPref->setForeground(QColor(156, 163, 175));
-            } else if (m_preferidoModificado.contains(celda)) {
-                itemPref->setBackground(QColor(253, 230, 138));
-                itemPref->setText("⭐");
-                itemPref->setForeground(QColor(146, 64, 14));
-            } else {
-                itemPref->setBackground(Qt::white);
-                itemPref->setText("");
-            }
-            itemPref->setTextAlignment(Qt::AlignCenter);
-            itemPref->setFont(QFont("Arial", 10, QFont::Bold));
         }
     }
-}
 
-void TeacherListWidget::repintarAsignaturas() {
-    m_listTitulares->clear();
-    m_listTitulares->addItems(m_titularesModificado);
+    QStringList etiquetas;
+    etiquetas.reserve(m_filas.size());
+    for (const FilaRejilla& fila : m_filas)
+        etiquetas << fila.etiqueta;
 
-    m_listSuplentes->clear();
-    m_listSuplentes->addItems(m_suplentesModificado);
-
-    bool sinMaterias = m_titularesModificado.isEmpty() && m_suplentesModificado.isEmpty();
-    m_avisoSinMaterias->setVisible(sinMaterias);
-}
-
-void TeacherListWidget::cambiarPestana(int indice) {
-    m_stackedViews->setCurrentIndex(indice);
-
-    QString activeStyle = "QPushButton { border: none; background: transparent; font-weight: bold; color: #1a237e; padding: 10px; border-bottom: 3px solid #1a237e; }";
-    QString inactiveStyle = "QPushButton { border: none; background: transparent; font-weight: bold; color: #6b7280; padding: 10px; border-bottom: 3px solid transparent; } QPushButton:hover { color: #111827; }";
-
-    if (m_isDark) activeStyle = "QPushButton { border: none; background: transparent; font-weight: bold; color: #ffffff; padding: 10px; border-bottom: 3px solid #ffffff; }";
-
-    m_btnTabDisponibilidad->setStyleSheet(indice == 0 ? activeStyle : inactiveStyle);
-    m_btnTabDisponibilidad->style()->unpolish(m_btnTabDisponibilidad);
-    m_btnTabDisponibilidad->style()->polish(m_btnTabDisponibilidad);
-
-    m_btnTabPreferencias->setStyleSheet(indice == 1 ? activeStyle : inactiveStyle);
-    m_btnTabPreferencias->style()->unpolish(m_btnTabPreferencias);
-    m_btnTabPreferencias->style()->polish(m_btnTabPreferencias);
-
-    m_btnTabAsignaturas->setStyleSheet(indice == 2 ? activeStyle : inactiveStyle);
-    m_btnTabAsignaturas->style()->unpolish(m_btnTabAsignaturas);
-    m_btnTabAsignaturas->style()->polish(m_btnTabAsignaturas);
-}
-
-void TeacherListWidget::onDisponibilidadCellClicked(int fila, int columna) {
-    if (m_idDocenteActual == -1) return;
-    QList<FranjaReal> franjas = construirFranjasReales(m_nucleo);
-    if (franjas[fila].esReceso) return;
-
-    CeldaRejilla celda(fila, columna);
-
-    if (!m_noDisponibleModificado.contains(celda)) {
-        if (m_preferidoModificado.contains(celda)) {
-            QMessageBox::information(this, "Aviso", "Esta hora estaba marcada como preferida. Se ha retirado la preferencia al marcarse como no disponible.");
-            m_preferidoModificado.remove(celda);
+    for (QTableWidget* grid : {m_gridDisponibilidad, m_gridPreferencias}) {
+        grid->setRowCount(m_filas.size());
+        grid->setVerticalHeaderLabels(etiquetas);
+        for (int r = 0; r < m_filas.size(); ++r) {
+            for (int c = 0; c < kNumDias; ++c) {
+                if (!grid->item(r, c))
+                    grid->setItem(r, c, new QTableWidgetItem);
+            }
         }
-        m_noDisponibleModificado.insert(celda);
-    } else {
-        m_noDisponibleModificado.remove(celda);
     }
 
-    repintarRejillas();
-    evaluarCambiosSinGuardar();
-    m_gridDisponibilidad->clearSelection();
+    m_gridConstruida = true;
 }
 
-void TeacherListWidget::onPreferenciasCellClicked(int fila, int columna) {
-    if (m_idDocenteActual == -1) return;
-    QList<FranjaReal> franjas = construirFranjasReales(m_nucleo);
-    if (franjas[fila].esReceso) return;
+void TeacherListWidget::cargarDocentes()
+{
+    if (!m_nucleo || !m_table)
+        return;
 
-    CeldaRejilla celda(fila, columna);
+    const QString seleccion = m_cedulaActual;
+    m_table->setRowCount(0);
 
-    if (m_noDisponibleModificado.contains(celda)) {
-        QMessageBox::warning(this, "Bloqueado", "No puedes marcar como preferida una hora en la que el docente no está disponible.");
-        m_gridPreferencias->clearSelection();
+    const auto res = m_nucleo->listarDocentes();
+    if (!res.ok) {
+        QMessageBox::warning(this, QStringLiteral("Error BD"),
+                             QStringLiteral("No se pudo cargar la lista de docentes."));
         return;
     }
 
-    if (m_preferidoModificado.contains(celda)) {
-        m_preferidoModificado.remove(celda);
-    } else {
-        m_preferidoModificado.insert(celda);
-    }
-
-    repintarRejillas();
-    evaluarCambiosSinGuardar();
-    m_gridPreferencias->clearSelection();
-}
-
-// ==========================================
-// CUMPLIMIENTO ISSUE #95: GESTIÓN DE ASIGNATURAS Y EXCLUSIÓN CRUZADA SIMÉTRICA
-// ==========================================
-void TeacherListWidget::onEditarTitularesClicked() {
-    if (m_idDocenteActual == -1) return;
-
-    QStringList todasMaterias;
-    if (m_nucleo) {
-        auto resMat = m_nucleo->listarMaterias();
-        if (resMat.ok) {
-            for (const auto& m : resMat.valor) todasMaterias << m.nombre;
-        }
-    }
-    if (todasMaterias.isEmpty()) {
-        todasMaterias = {"Matemáticas", "Física", "Química", "Castellano", "Biología", "Historia"};
-    }
-
-    bool ok;
-    QString matElegida = QInputDialog::getItem(this, "Asignar Materia Titular", "Seleccione la materia titular:", todasMaterias, 0, false, &ok);
-    if (!ok || matElegida.isEmpty()) return;
-
-    if (m_suplentesModificado.contains(matElegida)) {
-        m_suplentesModificado.removeOne(matElegida);
-        QMessageBox::warning(this, "Conflicto de Materias", "No se agregaron algunas materias porque ya estaban en la otra lista. Se ha retirado de Suplentes.");
-    }
-
-    if (!m_titularesModificado.contains(matElegida)) {
-        m_titularesModificado.append(matElegida);
-    }
-
-    repintarAsignaturas();
-    evaluarCambiosSinGuardar();
-}
-
-void TeacherListWidget::onEditarSuplentesClicked() {
-    if (m_idDocenteActual == -1) return;
-
-    QStringList todasMaterias;
-    if (m_nucleo) {
-        auto resMat = m_nucleo->listarMaterias();
-        if (resMat.ok) {
-            for (const auto& m : resMat.valor) todasMaterias << m.nombre;
-        }
-    }
-    if (todasMaterias.isEmpty()) {
-        todasMaterias = {"Matemáticas", "Física", "Química", "Castellano", "Biología", "Historia"};
-    }
-
-    bool ok;
-    QString matElegida = QInputDialog::getItem(this, "Asignar Materia Suplente", "Seleccione la materia suplente:", todasMaterias, 0, false, &ok);
-    if (!ok || matElegida.isEmpty()) return;
-
-    // Exclusión cruzada simétrica (#95 corregida en ambos sentidos)
-    if (m_titularesModificado.contains(matElegida)) {
-        m_titularesModificado.removeOne(matElegida);
-        QMessageBox::warning(this, "Conflicto de Materias", "No se agregaron algunas materias porque ya estaban en la otra lista. Se ha retirado de Titulares.");
-    }
-
-    if (!m_suplentesModificado.contains(matElegida)) {
-        m_suplentesModificado.append(matElegida);
-    }
-
-    repintarAsignaturas();
-    evaluarCambiosSinGuardar();
-}
-
-void TeacherListWidget::evaluarCambiosSinGuardar() {
-    bool hayCambios = (m_noDisponibleOriginal != m_noDisponibleModificado) ||
-                      (m_preferidoOriginal != m_preferidoModificado) ||
-                      (m_titularesOriginal != m_titularesModificado) ||
-                      (m_suplentesOriginal != m_suplentesModificado);
-
-    m_panelGuardado->setVisible(hayCambios);
-
-    QString tabDispText = (m_noDisponibleOriginal != m_noDisponibleModificado) ? "Disponibilidad *" : "Disponibilidad";
-    QString tabPrefText = (m_preferidoOriginal != m_preferidoModificado) ? "Preferencias *" : "Preferencias";
-    QString tabAsigText = (m_titularesOriginal != m_titularesModificado || m_suplentesOriginal != m_suplentesModificado) ? "Asignaturas *" : "Asignaturas";
-
-    m_btnTabDisponibilidad->setText(tabDispText);
-    m_btnTabPreferencias->setText(tabPrefText);
-    m_btnTabAsignaturas->setText(tabAsigText);
-
-    cambiarPestana(m_stackedViews->currentIndex());
-}
-
-void TeacherListWidget::guardarCambios() {
-    m_noDisponibleOriginal = m_noDisponibleModificado;
-    m_preferidoOriginal = m_preferidoModificado;
-    m_titularesOriginal = m_titularesModificado;
-    m_suplentesOriginal = m_suplentesModificado;
-    evaluarCambiosSinGuardar();
-    QMessageBox::information(this, "Éxito", "Cambios guardados correctamente.");
-}
-
-void TeacherListWidget::descartarCambios() {
-    m_noDisponibleModificado = m_noDisponibleOriginal;
-    m_preferidoModificado = m_preferidoOriginal;
-    m_titularesModificado = m_titularesOriginal;
-    m_suplentesModificado = m_suplentesOriginal;
-    repintarRejillas();
-    repintarAsignaturas();
-    evaluarCambiosSinGuardar();
-}
-
-void TeacherListWidget::cargarDocentes() {
-    if (!m_nucleo) return;
-    m_table->setRowCount(0);
-    auto res = m_nucleo->listarDocentes();
-    if (!res.ok) return;
-
-    for (const auto& profe : res.valor) {
-        int fila = m_table->rowCount();
+    for (const ProfesorDTO& profe : res.valor) {
+        const int fila = m_table->rowCount();
         m_table->insertRow(fila);
 
         auto crearItemCentrado = [](const QString& texto) {
-            QTableWidgetItem* item = new QTableWidgetItem(texto);
+            auto* item = new QTableWidgetItem(texto);
             item->setTextAlignment(Qt::AlignCenter);
             return item;
         };
 
         QStringList listaMaterias;
-        for (const auto& mat : profe.materias) listaMaterias << mat.nombre;
-        QString txtMaterias = listaMaterias.isEmpty() ? "-" : listaMaterias.join(", ");
+        for (const MateriaAsignadaDTO& mat : profe.materias)
+            listaMaterias << mat.nombre;
+        const QString txtMaterias = listaMaterias.isEmpty()
+                                        ? QStringLiteral("-")
+                                        : listaMaterias.join(QStringLiteral(", "));
 
         m_table->setItem(fila, 0, crearItemCentrado(profe.id));
         m_table->setItem(fila, 1, crearItemCentrado(profe.nombre));
         m_table->setItem(fila, 2, crearItemCentrado(profe.email));
-        m_table->setItem(fila, 3, crearItemCentrado(profe.telefono.isEmpty() ? "N/A" : profe.telefono));
+        m_table->setItem(fila, 3, crearItemCentrado(profe.telefono.isEmpty()
+                                                        ? QStringLiteral("N/A")
+                                                        : profe.telefono));
         m_table->setItem(fila, 4, crearItemCentrado(txtMaterias));
 
-        QWidget *panelAcciones = new QWidget();
-        QHBoxLayout *layoutAcciones = new QHBoxLayout(panelAcciones);
+        if (!profe.materiasSuplentes.isEmpty()) {
+            QStringList suplentes;
+            for (const MateriaAsignadaDTO& mat : profe.materiasSuplentes)
+                suplentes << mat.nombre;
+            m_table->item(fila, 4)->setToolTip(
+                QStringLiteral("Suplente en: %1").arg(suplentes.join(QStringLiteral(", "))));
+        }
+
+        auto* panelAcciones = new QWidget();
+        auto* layoutAcciones = new QHBoxLayout(panelAcciones);
         layoutAcciones->setContentsMargins(0, 0, 0, 0);
         layoutAcciones->setSpacing(10);
 
-        QPushButton *btnEditar = new QPushButton("✏️");
-        btnEditar->setStyleSheet("color: #2563eb; background: transparent; border: none; font-weight: bold;");
+        auto* btnEditar = new QPushButton(QStringLiteral("✏️"));
+        btnEditar->setObjectName(QStringLiteral("TeacherEditButton"));
         btnEditar->setCursor(Qt::PointingHandCursor);
 
-        QPushButton *btnEliminar = new QPushButton("🗑️");
-        btnEliminar->setStyleSheet("color: #dc2626; background: transparent; border: none; font-weight: bold;");
+        auto* btnEliminar = new QPushButton(QStringLiteral("🗑️"));
+        btnEliminar->setObjectName(QStringLiteral("TeacherDeleteButton"));
         btnEliminar->setCursor(Qt::PointingHandCursor);
 
         layoutAcciones->addStretch();
@@ -626,152 +629,898 @@ void TeacherListWidget::cargarDocentes() {
 
         connect(btnEliminar, &QPushButton::clicked, this, [this, panelAcciones]() {
             for (int i = 0; i < m_table->rowCount(); ++i) {
-                if (m_table->cellWidget(i, 5) == panelAcciones) { eliminarDocente(i); break; }
+                if (m_table->cellWidget(i, 5) == panelAcciones) {
+                    eliminarDocente(i);
+                    break;
+                }
             }
         });
         connect(btnEditar, &QPushButton::clicked, this, [this, panelAcciones]() {
             for (int i = 0; i < m_table->rowCount(); ++i) {
-                if (m_table->cellWidget(i, 5) == panelAcciones) { abrirFormularioEditar(i); break; }
+                if (m_table->cellWidget(i, 5) == panelAcciones) {
+                    abrirFormularioEditar(i);
+                    break;
+                }
             }
         });
 
         m_table->setCellWidget(fila, 5, panelAcciones);
     }
+
+    if (!seleccion.isEmpty()) {
+        seleccionarFilaPorCedula(seleccion);
+    } else {
+        limpiarPanelDocente();
+    }
+
+    // Los botones de cada fila se crean al poblar la tabla: aplicar el tema
+    // vigente después evita que queden con el estilo por defecto.
+    actualizarTema(m_isDark);
 }
 
-void TeacherListWidget::onDocenteSeleccionado() {
-    if (!m_nucleo) return;
-
-    if (m_panelGuardado->isVisible()) {
-        if (QMessageBox::question(this, "Cambios sin guardar", "Tienes cambios sin guardar. ¿Deseas descartarlos para ver otro docente?") != QMessageBox::Yes) {
+void TeacherListWidget::seleccionarFilaPorCedula(const QString& cedula)
+{
+    for (int fila = 0; fila < m_table->rowCount(); ++fila) {
+        if (m_table->item(fila, 0) && m_table->item(fila, 0)->text() == cedula) {
+            m_filaActual = fila;
+            m_cedulaActual = cedula;
+            m_table->selectRow(fila);
+            cargarDocenteActual();
             return;
         }
     }
+    limpiarPanelDocente();
+}
 
-    int fila_seleccionada = m_table->currentRow();
-    if (fila_seleccionada < 0) return;
-
-    QString cedula = m_table->item(fila_seleccionada, 0)->text();
-    QString nombre = m_table->item(fila_seleccionada, 1)->text();
-
-    m_idDocenteActual = fila_seleccionada;
-    m_detalleNombre->setText(nombre);
-
-    auto res = m_nucleo->listarDocentes();
-    ProfesorDTO profe;
-    for (const auto& p : res.valor) { if (p.id == cedula) { profe = p; break; } }
-
+void TeacherListWidget::limpiarPanelDocente()
+{
+    m_cedulaActual.clear();
+    m_filaActual = -1;
+    m_noDisponible.clear();
     m_noDisponibleOriginal.clear();
-    m_preferidoOriginal.clear();
+    m_preferidas.clear();
+    m_preferidasOriginal.clear();
+    m_evitadas.clear();
+    m_evitadasOriginal.clear();
+    m_titulares.clear();
     m_titularesOriginal.clear();
+    m_suplentes.clear();
     m_suplentesOriginal.clear();
 
-    QList<FranjaReal> franjasDelColegio = construirFranjasReales(m_nucleo);
-
-    for (int r = 0; r < franjasDelColegio.size(); ++r) {
-        if (franjasDelColegio[r].esReceso) continue;
-        for (int c = 0; c < 5; ++c) {
-            m_noDisponibleOriginal.insert(CeldaRejilla(r, c));
-        }
-    }
-
-    for (const auto& disp : profe.disponibilidad) {
-        int colDia = disp.franja.dia - 1;
-        int filaExacta = -1;
-        for (int r = 0; r < franjasDelColegio.size(); ++r) {
-            if (franjasDelColegio[r].inicio == disp.franja.inicio && franjasDelColegio[r].fin == disp.franja.fin) {
-                filaExacta = r;
-                break;
-            }
-        }
-        if (filaExacta >= 0 && filaExacta < m_gridDisponibilidad->rowCount() && colDia >= 0 && colDia < 5) {
-            m_noDisponibleOriginal.remove(CeldaRejilla(filaExacta, colDia));
-        }
-    }
-
-    for (const auto& mat : profe.materias) {
-        m_titularesOriginal.append(mat.nombre);
-    }
-
-    m_noDisponibleModificado = m_noDisponibleOriginal;
-    m_preferidoModificado = m_preferidoOriginal;
-    m_titularesModificado = m_titularesOriginal;
-    m_suplentesModificado = m_suplentesOriginal;
+    if (m_detalleNombre)
+        m_detalleNombre->setText(QStringLiteral("Detalles del Docente"));
 
     repintarRejillas();
     repintarAsignaturas();
-    evaluarCambiosSinGuardar();
+    actualizarEstadoCambios();
 }
 
-void TeacherListWidget::abrirFormularioNuevo() { /* Lógica conservada */ }
-void TeacherListWidget::abrirFormularioEditar(int fila) { /* Lógica conservada */ }
-void TeacherListWidget::eliminarDocente(int fila) { /* Lógica conservada */ }
-
-void TeacherListWidget::actualizarTema(bool modoOscuro) {
-    m_isDark = modoOscuro;
-    cambiarPestana(m_stackedViews->currentIndex());
-
-    if (modoOscuro) {
-        if (auto t = findChild<QLabel*>("TeacherTitle")) t->setStyleSheet("font-size: 24px; font-weight: bold; color: #ffffff;");
-        if (auto s = findChild<QLabel*>("TeacherSub")) s->setStyleSheet("font-size: 14px; color: #aaaaaa;");
-        if (auto dt = findChild<QLabel*>("DetailTitle")) dt->setStyleSheet("font-size: 18px; font-weight: bold; color: #ffffff;");
-        if (auto ha = findChild<QLabel*>("HelpAsig")) ha->setStyleSheet("color: #aaaaaa; font-size: 13px; font-weight: bold; margin-bottom: 10px;");
-
-        QList<QLabel*> labels = m_stackedViews->findChildren<QLabel*>();
-        for (QLabel* lbl : labels) {
-            if (lbl->text().contains("Asignaturas")) {
-                lbl->setStyleSheet("font-weight: bold; color: #ffffff; font-size: 12px;");
-            }
-        }
-
-        if (auto panel = findChild<QFrame*>("TeacherRightPanel")) {
-            panel->setStyleSheet("QFrame#TeacherRightPanel { background-color: #1e1e1e; border-radius: 12px; border: 1px solid #333333; }");
-        }
-        if (m_table) {
-            m_table->setStyleSheet(
-                "QTableWidget { background-color: #1e1e1e; border-radius: 8px; border: 1px solid #333333; color: #ffffff; }"
-                "QHeaderView::section { background-color: #252525; font-weight: bold; color: #ffffff; "
-                "border: none; border-bottom: 1px solid #333333; padding: 12px; }"
-                "QTableWidget::item { border-bottom: 1px solid #2a2a2a; padding: 5px; color: #ffffff; }"
-                "QTableWidget::item:selected { background-color: #312e81; color: #e0e7ff; }"
-                );
-        }
-
-        QString gridStyle = "QTableWidget { border: 1px solid #333333; gridline-color: #444444; background-color: #1e1e1e; color: white; }"
-                            "QTableWidget::item:selected { background-color: transparent; }"
-                            "QHeaderView::section { background-color: #252525; border: 1px solid #333333; font-size: 11px; color: #aaaaaa; padding: 2px; }";
-        m_gridDisponibilidad->setStyleSheet(gridStyle);
-        m_gridPreferencias->setStyleSheet(gridStyle);
-    } else {
-        if (auto t = findChild<QLabel*>("TeacherTitle")) t->setStyleSheet("font-size: 24px; font-weight: bold; color: #111827;");
-        if (auto s = findChild<QLabel*>("TeacherSub")) s->setStyleSheet("font-size: 14px; color: #6b7280;");
-        if (auto dt = findChild<QLabel*>("DetailTitle")) dt->setStyleSheet("font-size: 18px; font-weight: bold; color: #111827;");
-        if (auto ha = findChild<QLabel*>("HelpAsig")) ha->setStyleSheet("color: #6b7280; font-size: 13px; font-weight: bold; margin-bottom: 10px;");
-
-        QList<QLabel*> labels = m_stackedViews->findChildren<QLabel*>();
-        for (QLabel* lbl : labels) {
-            if (lbl->text().contains("Asignaturas")) {
-                lbl->setStyleSheet("font-weight: bold; color: #111827; font-size: 12px;");
-            }
-        }
-
-        if (auto panel = findChild<QFrame*>("TeacherRightPanel")) {
-            panel->setStyleSheet("QFrame#TeacherRightPanel { background-color: white; border-radius: 12px; border: 1px solid #e0e0e0; }");
-        }
-        if (m_table) {
-            m_table->setStyleSheet(
-                "QTableWidget { background-color: white; border-radius: 8px; border: 1px solid #e0e0e0; color: #334155; }"
-                "QHeaderView::section { background-color: white; font-weight: bold; color: #374151; "
-                "border: none; border-bottom: 1px solid #e0e0e0; padding: 12px; }"
-                "QTableWidget::item { border-bottom: 1px solid #f3f4f6; padding: 5px; }"
-                "QTableWidget::item:selected { background-color: #e0e7ff; color: #1e1b4b; }"
-                );
-        }
-
-        QString gridStyle = "QTableWidget { border: 1px solid #e0e0e0; gridline-color: #f3f4f6; background-color: white; }"
-                            "QTableWidget::item:selected { background-color: transparent; }"
-                            "QHeaderView::section { background-color: #f9fafb; border: 1px solid #e0e0e0; font-size: 11px; color: #374151; padding: 2px; }";
-        m_gridDisponibilidad->setStyleSheet(gridStyle);
-        m_gridPreferencias->setStyleSheet(gridStyle);
+void TeacherListWidget::cargarDocenteActual()
+{
+    if (!m_nucleo || m_cedulaActual.isEmpty()) {
+        limpiarPanelDocente();
+        return;
     }
+
+    const auto resultado = m_nucleo->obtenerDocente(m_cedulaActual);
+    if (!resultado.ok) {
+        QMessageBox::warning(this, QStringLiteral("No se pudo abrir el docente"),
+                             resultado.mensajeError);
+        limpiarPanelDocente();
+        return;
+    }
+
+    const ProfesorDTO& profe = resultado.valor;
+    m_detalleNombre->setText(profe.nombre);
+
+    m_noDisponible.clear();
+    m_preferidas.clear();
+    m_evitadas.clear();
+
+    for (int r = 0; r < m_filas.size(); ++r) {
+        if (m_filas[r].receso)
+            continue;
+
+        for (int c = 0; c < kNumDias; ++c) {
+            const int dia = c + 1;
+            bool disponible = false;
+            for (const DisponibilidadDTO& disp : profe.disponibilidad) {
+                if (franjaCubre(disp.franja, dia, m_filas[r].inicioSlot,
+                                m_filas[r].finSlot)) {
+                    disponible = true;
+                    break;
+                }
+            }
+            if (!disponible)
+                m_noDisponible.insert(claveCelda(r, c));
+
+            for (const PreferenciaDTO& pref : profe.preferencias) {
+                if (!franjaCubre(pref.franja, dia, m_filas[r].inicioSlot,
+                                 m_filas[r].finSlot))
+                    continue;
+                if (pref.sentido == SentidoPreferencia::Preferida)
+                    m_preferidas.insert(claveCelda(r, c));
+                else
+                    m_evitadas.insert(claveCelda(r, c));
+            }
+        }
+    }
+
+    // Una hora no disponible no puede conservar una preferencia.
+    for (auto it = m_preferidas.begin(); it != m_preferidas.end();) {
+        if (m_noDisponible.contains(*it))
+            it = m_preferidas.erase(it);
+        else
+            ++it;
+    }
+    for (auto it = m_evitadas.begin(); it != m_evitadas.end();) {
+        if (m_noDisponible.contains(*it))
+            it = m_evitadas.erase(it);
+        else
+            ++it;
+    }
+
+    m_titulares = nombresDe(profe.materias);
+    m_suplentes = nombresDe(profe.materiasSuplentes);
+
+    m_noDisponibleOriginal = m_noDisponible;
+    m_preferidasOriginal = m_preferidas;
+    m_evitadasOriginal = m_evitadas;
+    m_titularesOriginal = m_titulares;
+    m_suplentesOriginal = m_suplentes;
+
+    repintarRejillas();
+    repintarAsignaturas();
+    actualizarEstadoCambios();
+}
+
+void TeacherListWidget::repintarRejillas()
+{
+    if (!m_gridDisponibilidad || !m_gridPreferencias)
+        return;
+
+    const QColor vacia = colorVacia(m_isDark);
+    const QColor receso = colorReceso(m_isDark);
+
+    for (int r = 0; r < m_filas.size(); ++r) {
+        for (int c = 0; c < kNumDias; ++c) {
+            auto* itemDisp = m_gridDisponibilidad->item(r, c);
+            auto* itemPref = m_gridPreferencias->item(r, c);
+            if (!itemDisp || !itemPref)
+                continue;
+
+            const bool esReceso = m_filas[r].receso;
+            const int clave = claveCelda(r, c);
+            const bool noDisponible = m_noDisponible.contains(clave);
+            const bool preferida = m_preferidas.contains(clave);
+            const bool evitada = m_evitadas.contains(clave);
+
+            itemDisp->setTextAlignment(Qt::AlignCenter);
+            itemPref->setTextAlignment(Qt::AlignCenter);
+
+            if (esReceso) {
+                itemDisp->setBackground(receso);
+                itemDisp->setText(QString());
+                itemDisp->setToolTip(QStringLiteral("Receso: no se puede pintar"));
+                itemPref->setBackground(receso);
+                itemPref->setText(QString());
+                itemPref->setToolTip(QStringLiteral("Receso: no se puede pintar"));
+                continue;
+            }
+
+            if (noDisponible) {
+                itemDisp->setBackground(colorNoDisponible());
+                itemDisp->setText(QStringLiteral("✖"));
+                itemDisp->setForeground(QColor("#991B1B"));
+                itemDisp->setToolTip(QStringLiteral("No disponible"));
+            } else {
+                itemDisp->setBackground(colorDisponible());
+                itemDisp->setText(QString());
+                itemDisp->setForeground(QColor("#065F46"));
+                itemDisp->setToolTip(QStringLiteral("Disponible"));
+            }
+
+            if (noDisponible) {
+                itemPref->setBackground(receso);
+                itemPref->setText(QStringLiteral("Bloq."));
+                itemPref->setForeground(QColor("#6B7280"));
+                itemPref->setToolTip(QStringLiteral("No disponible: no se puede preferir"));
+            } else if (preferida) {
+                itemPref->setBackground(colorPreferida());
+                itemPref->setText(QStringLiteral("★"));
+                itemPref->setForeground(QColor("#92400E"));
+                itemPref->setToolTip(QStringLiteral("Hora preferida"));
+            } else if (evitada) {
+                itemPref->setBackground(colorEvitada());
+                itemPref->setText(QStringLiteral("Evitada"));
+                itemPref->setForeground(QColor("#9A3412"));
+                itemPref->setToolTip(QStringLiteral("Hora evitada (se conserva al guardar)"));
+            } else {
+                itemPref->setBackground(vacia);
+                itemPref->setText(QString());
+                itemPref->setForeground(m_isDark ? QColor("#FFFFFF") : QColor("#111827"));
+                itemPref->setToolTip(QStringLiteral("Sin preferencia"));
+            }
+        }
+    }
+}
+
+void TeacherListWidget::repintarAsignaturas()
+{
+    if (!m_listTitulares || !m_listSuplentes)
+        return;
+
+    m_listTitulares->clear();
+    m_listTitulares->addItems(m_titulares);
+    m_listSuplentes->clear();
+    m_listSuplentes->addItems(m_suplentes);
+
+    if (m_avisoMaterias)
+        m_avisoMaterias->setVisible(m_titulares.isEmpty());
+
+    if (m_filaActual >= 0 && m_filaActual < m_table->rowCount()) {
+        auto* item = m_table->item(m_filaActual, 4);
+        if (item) {
+            item->setText(m_titulares.isEmpty() ? QStringLiteral("-")
+                                                : m_titulares.join(QStringLiteral(", ")));
+            item->setToolTip(m_suplentes.isEmpty()
+                                 ? QString()
+                                 : QStringLiteral("Suplente en: %1")
+                                       .arg(m_suplentes.join(QStringLiteral(", "))));
+        }
+    }
+}
+
+bool TeacherListWidget::tieneCambios() const
+{
+    if (m_cedulaActual.isEmpty())
+        return false;
+    return m_noDisponible != m_noDisponibleOriginal
+           || m_preferidas != m_preferidasOriginal
+           || m_evitadas != m_evitadasOriginal
+           || m_titulares != m_titularesOriginal
+           || m_suplentes != m_suplentesOriginal;
+}
+
+void TeacherListWidget::actualizarTitulosPestanas()
+{
+    if (!m_tabs)
+        return;
+
+    const bool dispCambios = m_noDisponible != m_noDisponibleOriginal;
+    const bool prefCambios = m_preferidas != m_preferidasOriginal
+                             || m_evitadas != m_evitadasOriginal;
+    const bool asigCambios = m_titulares != m_titularesOriginal
+                             || m_suplentes != m_suplentesOriginal;
+
+    m_tabs->setTabText(0, QStringLiteral("Disponibilidad") + (dispCambios ? QStringLiteral(" *") : QString()));
+    m_tabs->setTabText(1, QStringLiteral("Horas preferidas") + (prefCambios ? QStringLiteral(" *") : QString()));
+    m_tabs->setTabText(2, QStringLiteral("Asignaturas") + (asigCambios ? QStringLiteral(" *") : QString()));
+}
+
+void TeacherListWidget::actualizarEstadoCambios()
+{
+    const bool hayDocente = !m_cedulaActual.isEmpty();
+    const bool cambios = tieneCambios();
+
+    actualizarTitulosPestanas();
+
+    if (m_btnGuardar)
+        m_btnGuardar->setEnabled(hayDocente && cambios);
+    if (m_btnDescartar)
+        m_btnDescartar->setEnabled(hayDocente && cambios);
+    if (m_btnGestionarTitulares)
+        m_btnGestionarTitulares->setEnabled(hayDocente);
+    if (m_btnGestionarSuplentes)
+        m_btnGestionarSuplentes->setEnabled(hayDocente);
+
+    if (m_estadoGuardado) {
+        if (!hayDocente)
+            m_estadoGuardado->setText(QStringLiteral("Selecciona un docente"));
+        else if (cambios)
+            m_estadoGuardado->setText(QStringLiteral("Cambios sin guardar"));
+        else
+            m_estadoGuardado->setText(QStringLiteral("Todo guardado"));
+    }
+}
+
+bool TeacherListWidget::celdaDisponible(int fila, int columna) const
+{
+    if (fila < 0 || fila >= m_filas.size() || m_filas[fila].receso)
+        return false;
+    return !m_noDisponible.contains(claveCelda(fila, columna));
+}
+
+void TeacherListWidget::onDocenteSeleccionado()
+{
+    if (!m_nucleo || !m_table)
+        return;
+
+    const int fila = m_table->currentRow();
+    if (fila < 0)
+        return;
+
+    auto* itemId = m_table->item(fila, 0);
+    auto* itemNombre = m_table->item(fila, 1);
+    if (!itemId || !itemNombre)
+        return;
+
+    const QString cedula = itemId->text();
+    if (cedula == m_cedulaActual)
+        return;
+
+    if (!pedirConfirmacionCambios()) {
+        if (m_filaActual >= 0 && m_filaActual < m_table->rowCount()) {
+            m_table->setCurrentCell(m_filaActual, 0);
+            m_table->selectRow(m_filaActual);
+        }
+        return;
+    }
+
+    m_filaActual = fila;
+    m_cedulaActual = cedula;
+    m_detalleNombre->setText(itemNombre->text());
+    cargarDocenteActual();
+}
+
+bool TeacherListWidget::pedirConfirmacionCambios()
+{
+    if (!tieneCambios())
+        return true;
+
+    const auto respuesta = QMessageBox::question(
+        this, QStringLiteral("Cambios sin guardar"),
+        QStringLiteral("Tienes cambios sin guardar en este docente. ¿Deseas descartarlos?"),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+
+    if (respuesta != QMessageBox::Yes)
+        return false;
+
+    descartarCambios();
+    return true;
+}
+
+void TeacherListWidget::onDisponibilidadCellClicked(int fila, int columna)
+{
+    if (m_cedulaActual.isEmpty() || fila < 0 || fila >= m_filas.size()
+        || m_filas[fila].receso)
+        return;
+
+    const int clave = claveCelda(fila, columna);
+    if (m_noDisponible.contains(clave)) {
+        m_noDisponible.remove(clave);
+    } else {
+        m_noDisponible.insert(clave);
+        const bool eraPreferida = m_preferidas.remove(clave);
+        const bool eraEvitada = m_evitadas.remove(clave);
+        if (eraPreferida || eraEvitada) {
+            QMessageBox::information(
+                this, QStringLiteral("Preferencia retirada"),
+                QStringLiteral("La hora se marcó como no disponible; su preferencia fue retirada."));
+        }
+    }
+
+    repintarRejillas();
+    actualizarEstadoCambios();
+}
+
+void TeacherListWidget::onPreferenciasCellClicked(int fila, int columna)
+{
+    if (m_cedulaActual.isEmpty() || fila < 0 || fila >= m_filas.size()
+        || m_filas[fila].receso)
+        return;
+
+    if (!celdaDisponible(fila, columna)) {
+        QMessageBox::warning(
+            this, QStringLiteral("Hora bloqueada"),
+            QStringLiteral("No puedes marcar como preferida una hora en la que el docente "
+                           "no está disponible."));
+        return;
+    }
+
+    const int clave = claveCelda(fila, columna);
+    if (m_preferidas.contains(clave))
+        m_preferidas.remove(clave);
+    else {
+        m_preferidas.insert(clave);
+        m_evitadas.remove(clave);
+    }
+
+    repintarRejillas();
+    actualizarEstadoCambios();
+}
+
+void TeacherListWidget::gestionarTitulares()
+{
+    if (!m_nucleo || m_cedulaActual.isEmpty())
+        return;
+
+    const auto materias = m_nucleo->listarMaterias();
+    if (!materias.ok) {
+        QMessageBox::warning(this, QStringLiteral("Error BD"), materias.mensajeError);
+        return;
+    }
+
+    QStringList disponibles;
+    for (const MateriaDTO& materia : materias.valor)
+        disponibles << materia.nombre;
+    disponibles.sort(Qt::CaseInsensitive);
+
+    SelectorMateriasDialog dialogo(
+        disponibles, m_titulares, this, QStringLiteral("Materias que dicta"),
+        QStringLiteral("Marca las materias que este docente imparte como titular. "
+                       "Al marcarlas aquí se quitan de la lista de suplentes."));
+    if (dialogo.exec() != QDialog::Accepted)
+        return;
+
+    const QStringList nuevas = dialogo.seleccionadas();
+    QStringList retiradas;
+    for (const QString& nombre : nuevas) {
+        if (m_suplentes.contains(nombre)) {
+            m_suplentes.removeAll(nombre);
+            retiradas << nombre;
+        }
+    }
+    m_titulares = nuevas;
+
+    if (!retiradas.isEmpty()) {
+        QMessageBox::information(
+            this, QStringLiteral("Materias movidas"),
+            QStringLiteral("Se retiraron de la lista de suplentes: %1")
+                .arg(retiradas.join(QStringLiteral(", "))));
+    }
+
+    repintarAsignaturas();
+    actualizarEstadoCambios();
+}
+
+void TeacherListWidget::gestionarSuplentes()
+{
+    if (!m_nucleo || m_cedulaActual.isEmpty())
+        return;
+
+    const auto materias = m_nucleo->listarMaterias();
+    if (!materias.ok) {
+        QMessageBox::warning(this, QStringLiteral("Error BD"), materias.mensajeError);
+        return;
+    }
+
+    QStringList disponibles;
+    for (const MateriaDTO& materia : materias.valor)
+        disponibles << materia.nombre;
+    disponibles.sort(Qt::CaseInsensitive);
+
+    SelectorMateriasDialog dialogo(
+        disponibles, m_suplentes, this, QStringLiteral("Materias suplentes"),
+        QStringLiteral("Marca las materias en las que este docente puede actuar como suplente. "
+                       "Al marcarlas aquí se quitan de la lista de titulares."));
+    if (dialogo.exec() != QDialog::Accepted)
+        return;
+
+    const QStringList nuevas = dialogo.seleccionadas();
+    QStringList retiradas;
+    for (const QString& nombre : nuevas) {
+        if (m_titulares.contains(nombre)) {
+            m_titulares.removeAll(nombre);
+            retiradas << nombre;
+        }
+    }
+    m_suplentes = nuevas;
+
+    if (!retiradas.isEmpty()) {
+        QMessageBox::information(
+            this, QStringLiteral("Materias movidas"),
+            QStringLiteral("Se retiraron de la lista de titulares: %1")
+                .arg(retiradas.join(QStringLiteral(", "))));
+    }
+
+    repintarAsignaturas();
+    actualizarEstadoCambios();
+}
+
+void TeacherListWidget::guardarCambios()
+{
+    if (!m_nucleo || m_cedulaActual.isEmpty())
+        return;
+
+    if (m_filas.isEmpty()) {
+        QMessageBox::warning(
+            this, QStringLiteral("Sin turnos configurados"),
+            QStringLiteral("No hay turnos con franjas configuradas en la base. "
+                           "Configura los turnos antes de guardar la disponibilidad."));
+        return;
+    }
+
+    const auto materias = m_nucleo->listarMaterias();
+    if (!materias.ok) {
+        QMessageBox::warning(this, QStringLiteral("Error BD"), materias.mensajeError);
+        return;
+    }
+
+    QHash<QString, int> ids;
+    for (const MateriaDTO& materia : materias.valor)
+        ids.insert(materia.nombre, materia.id);
+
+    QVector<int> titulares;
+    QVector<int> suplentes;
+    for (const QString& nombre : m_titulares) {
+        if (ids.contains(nombre))
+            titulares.append(ids.value(nombre));
+    }
+    for (const QString& nombre : m_suplentes) {
+        if (ids.contains(nombre))
+            suplentes.append(ids.value(nombre));
+    }
+
+    // Disponibilidad: todos los bloques verdes, fusionando bloques contiguos por día.
+    QVector<FranjaHoraria> disponibilidad;
+    for (int columna = 0; columna < kNumDias; ++columna) {
+        bool abierto = false;
+        QTime inicio;
+        QTime fin;
+
+        for (int fila = 0; fila < m_filas.size(); ++fila) {
+            if (m_filas[fila].receso)
+                continue;
+
+            if (m_noDisponible.contains(claveCelda(fila, columna))) {
+                if (abierto) {
+                    disponibilidad.append(FranjaHoraria{columna + 1, inicio, fin});
+                    abierto = false;
+                }
+                continue;
+            }
+
+            if (!abierto) {
+                inicio = m_filas[fila].inicioSlot;
+                fin = m_filas[fila].finSlot;
+                abierto = true;
+            } else if (fin == m_filas[fila].inicioSlot) {
+                fin = m_filas[fila].finSlot;
+            } else {
+                disponibilidad.append(FranjaHoraria{columna + 1, inicio, fin});
+                inicio = m_filas[fila].inicioSlot;
+                fin = m_filas[fila].finSlot;
+            }
+        }
+
+        if (abierto)
+            disponibilidad.append(FranjaHoraria{columna + 1, inicio, fin});
+    }
+
+    QVector<PreferenciaDTO> preferencias;
+    for (int fila = 0; fila < m_filas.size(); ++fila) {
+        if (m_filas[fila].receso)
+            continue;
+
+        for (int columna = 0; columna < kNumDias; ++columna) {
+            if (m_noDisponible.contains(claveCelda(fila, columna)))
+                continue;
+
+            const int clave = claveCelda(fila, columna);
+            const bool preferida = m_preferidas.contains(clave);
+            const bool evitada = m_evitadas.contains(clave);
+            if (!preferida && !evitada)
+                continue;
+
+            PreferenciaDTO dto;
+            dto.idProfesor = m_cedulaActual;
+            dto.franja = FranjaHoraria{columna + 1, m_filas[fila].inicioSlot,
+                                       m_filas[fila].finSlot};
+            dto.sentido = preferida ? SentidoPreferencia::Preferida
+                                    : SentidoPreferencia::Evitada;
+            preferencias.append(dto);
+        }
+    }
+
+    QString error;
+    const bool ok = m_nucleo->guardarFichaDocente(
+        m_cedulaActual, disponibilidad, preferencias, titulares, suplentes, &error);
+
+    if (!ok) {
+        QMessageBox::warning(this, QStringLiteral("No se pudo guardar"),
+                             error.isEmpty()
+                                 ? QStringLiteral("No se pudo guardar la ficha del docente.")
+                                 : error);
+        return;
+    }
+
+    cargarDocenteActual();
+
+    if (m_estadoGuardado)
+        m_estadoGuardado->setText(QStringLiteral("Guardado correctamente"));}
+
+void TeacherListWidget::descartarCambios()
+{
+    if (m_cedulaActual.isEmpty())
+        return;
+
+    m_noDisponible = m_noDisponibleOriginal;
+    m_preferidas = m_preferidasOriginal;
+    m_evitadas = m_evitadasOriginal;
+    m_titulares = m_titularesOriginal;
+    m_suplentes = m_suplentesOriginal;
+
+    repintarRejillas();
+    repintarAsignaturas();
+    actualizarEstadoCambios();
+}
+
+void TeacherListWidget::abrirFormularioNuevo()
+{
+    if (!m_nucleo)
+        return;
+
+    if (!pedirConfirmacionCambios())
+        return;
+
+    gestor::frontend::forms::TeacherFormDialog dialogo(this);
+    dialogo.cargarOpcionesGeneracion(turnosDelNucleo(m_nucleo),
+                                     planesDelNucleo(m_nucleo),
+                                     aniosDelNucleo(m_nucleo));
+    dialogo.setDocentesExistentes(docentesExistentes(m_nucleo));
+    connect(&dialogo, &gestor::frontend::forms::TeacherFormDialog::profesorGuardado,
+            this, [this](const QString& cedula, const QString& nombre,
+                         const QString& email, const QString& telefono) {
+                // El formulario de docente ya no crea materias (#94/#95): las materias se
+                // eligen en el panel de asignaturas entre las existentes, así que aquí no hay
+                // alta de materia que exigir el tipo general (016 RF-2); esa comprobación
+                // sigue en el alta de asignaturas.
+                const auto resultado = m_nucleo->crearDocente(cedula, nombre, email, telefono);
+                if (!resultado.ok) {
+                    QMessageBox::warning(this, QStringLiteral("Error"),
+                                         QStringLiteral("No se pudo crear el docente: ")
+                                             + resultado.mensajeError);
+                } else {
+                    cargarDocentes();
+                }
+            });
+    dialogo.exec();
+
+    if (dialogo.result() == QDialog::Accepted) {
+        PreferenciasDocenteUI::Preferencia preferencia;
+        preferencia.turno = dialogo.turnoSeleccionado();
+        preferencia.plan = dialogo.planSeleccionado();
+        preferencia.anio = dialogo.anioSeleccionado();
+        PreferenciasDocenteUI::guardar(dialogo.cedula(), preferencia);
+    }
+}
+
+void TeacherListWidget::abrirFormularioEditar(int fila)
+{
+    if (!m_nucleo || !m_table)
+        return;
+
+    if (!pedirConfirmacionCambios())
+        return;
+
+    const QString cedula = m_table->item(fila, 0)->text();
+    const QString nombre = m_table->item(fila, 1)->text();
+    const QString email = m_table->item(fila, 2)->text();
+    const QString telefono = m_table->item(fila, 3)->text();
+
+    gestor::frontend::forms::TeacherFormDialog dialogo(this);
+    dialogo.setWindowTitle(QStringLiteral("Editar Docente"));
+    dialogo.cargarOpcionesGeneracion(turnosDelNucleo(m_nucleo),
+                                     planesDelNucleo(m_nucleo),
+                                     aniosDelNucleo(m_nucleo));
+
+    const PreferenciasDocenteUI::Preferencia preferencia =
+        PreferenciasDocenteUI::leer(cedula);
+    dialogo.cargarPreferencias(preferencia.turno, preferencia.plan, preferencia.anio);
+    dialogo.cargarDatos(cedula, nombre, email, telefono);
+    dialogo.setDocentesExistentes(docentesExistentes(m_nucleo), cedula);
+
+    connect(&dialogo, &gestor::frontend::forms::TeacherFormDialog::profesorGuardado,
+            this, [this](const QString& nCedula, const QString& nNombre,
+                         const QString& nEmail, const QString& nTelefono) {
+                // Sin materias en el formulario (#94/#95): no hay alta de materia que exija el
+                // tipo general (016 RF-2) ni materias del docente que limpiar aquí.
+                const auto resultado =
+                    m_nucleo->actualizarDocente(nCedula, nNombre, nEmail, nTelefono);
+                if (!resultado.ok) {
+                    QMessageBox::warning(this, QStringLiteral("Error"),
+                                         QStringLiteral("No se pudo actualizar el docente: ")
+                                             + resultado.mensajeError);
+                } else {
+                    // Las materias se gestionan en el panel de asignaturas.
+                    if (m_cedulaActual == nCedula)
+                        cargarDocenteActual();
+                    cargarDocentes();
+                }
+            });
+    dialogo.exec();
+
+    if (dialogo.result() == QDialog::Accepted) {
+        PreferenciasDocenteUI::Preferencia nueva;
+        nueva.turno = dialogo.turnoSeleccionado();
+        nueva.plan = dialogo.planSeleccionado();
+        nueva.anio = dialogo.anioSeleccionado();
+        PreferenciasDocenteUI::guardar(dialogo.cedula(), nueva);
+        if (dialogo.cedula() != cedula)
+            PreferenciasDocenteUI::eliminar(cedula);
+    }
+}
+
+void TeacherListWidget::eliminarDocente(int fila)
+{
+    if (!m_nucleo || !m_table)
+        return;
+
+    if (!pedirConfirmacionCambios())
+        return;
+
+    const QString cedula = m_table->item(fila, 0)->text();
+    if (QMessageBox::question(this, QStringLiteral("Confirmar"),
+                              QStringLiteral("¿Está seguro de eliminar a este docente?"))
+        != QMessageBox::Yes)
+        return;
+
+    if (!m_nucleo->eliminarDocente(cedula)) {
+        QMessageBox::warning(this, QStringLiteral("Error"),
+                             QStringLiteral("No se pudo eliminar el docente de la base de datos."));
+        return;
+    }
+
+    PreferenciasDocenteUI::eliminar(cedula);
+    if (m_cedulaActual == cedula)
+        limpiarPanelDocente();
+    cargarDocentes();
+}
+
+void TeacherListWidget::actualizarTema(bool modoOscuro)
+{
+    m_isDark = modoOscuro;
+
+    const QString tituloColor = modoOscuro ? QStringLiteral("#ffffff") : QStringLiteral("#111827");
+    const QString subColor = modoOscuro ? QStringLiteral("#aaaaaa") : QStringLiteral("#6b7280");
+    const QString panelFondo = modoOscuro ? QStringLiteral("#1e1e1e") : QStringLiteral("#ffffff");
+    const QString panelBorde = modoOscuro ? QStringLiteral("#333333") : QStringLiteral("#e0e0e0");
+    const QString tablaFondo = modoOscuro ? QStringLiteral("#1e1e1e") : QStringLiteral("#ffffff");
+    const QString tablaHeader = modoOscuro ? QStringLiteral("#252525") : QStringLiteral("#ffffff");
+    const QString tablaTexto = modoOscuro ? QStringLiteral("#ffffff") : QStringLiteral("#334155");
+    const QString headerTexto = modoOscuro ? QStringLiteral("#ffffff") : QStringLiteral("#374151");
+    const QString bordeFila = modoOscuro ? QStringLiteral("#2a2a2a") : QStringLiteral("#f3f4f6");
+    const QString campoFondo = modoOscuro ? QStringLiteral("#2a2a2a") : QStringLiteral("#ffffff");
+    const QString campoBorde = modoOscuro ? QStringLiteral("#444444") : QStringLiteral("#d1d5db");
+    const QString acento = modoOscuro ? QStringLiteral("#3b82f6") : QStringLiteral("#1e3a8a");
+    const QString acentoHover = modoOscuro ? QStringLiteral("#2563eb") : QStringLiteral("#162a69");
+    // Color de la retícula de las rejillas de disponibilidad/preferencias. Debe
+    // contrastar tanto sobre las celdas pintadas como sobre las vacías.
+    const QString lineaRejilla = modoOscuro ? QStringLiteral("#5b6472") : QStringLiteral("#b6c2d1");
+
+    if (auto t = findChild<QLabel*>(QStringLiteral("TeacherTitle")))
+        t->setStyleSheet(QStringLiteral("font-size: 24px; font-weight: bold; color: %1;")
+                             .arg(tituloColor));
+    if (auto s = findChild<QLabel*>(QStringLiteral("TeacherSub")))
+        s->setStyleSheet(QStringLiteral("font-size: 14px; color: %1;").arg(subColor));
+    if (m_detalleNombre)
+        m_detalleNombre->setStyleSheet(
+            QStringLiteral("font-size: 17px; font-weight: bold; color: %1;").arg(tituloColor));
+
+    if (auto panel = findChild<QFrame*>(QStringLiteral("TeacherRightPanel"))) {
+        panel->setStyleSheet(
+            QStringLiteral("QFrame { background-color: %1; border-radius: 12px;"
+                           " border: 1px solid %2; }")
+                .arg(panelFondo, panelBorde));
+    }
+
+    if (m_table) {
+        m_table->setStyleSheet(
+            QStringLiteral("QTableWidget { background-color: %1; border-radius: 8px;"
+                           " border: 1px solid %2; color: %3; }"
+                           "QHeaderView::section { background-color: %4; font-weight: bold;"
+                           " color: %5; border: none; border-bottom: 1px solid %2;"
+                           " padding: 12px; }"
+                           "QTableWidget::item { border-bottom: 1px solid %6; padding: 5px;"
+                           " color: %3; }")
+                .arg(tablaFondo, panelBorde, tablaTexto, tablaHeader, headerTexto, bordeFila));
+    }
+
+    if (m_tabs) {
+        m_tabs->setStyleSheet(
+            modoOscuro
+                ? QStringLiteral(
+                      "QTabWidget::pane { border: none; background: transparent; }"
+                      "QTabBar::tab { background: #252525; color: #aaaaaa; padding: 8px 14px;"
+                      " border: 1px solid #333333; border-bottom: none;"
+                      " border-top-left-radius: 6px; border-top-right-radius: 6px;"
+                      " margin-right: 2px; font-weight: 700; }"
+                      "QTabBar::tab:selected { background: #1e1e1e; color: #ffffff;"
+                      " border-color: #3b82f6; }"
+                      "QTabBar::tab:hover { color: #ffffff; }")
+                : QStringLiteral(
+                      "QTabWidget::pane { border: none; background: transparent; }"
+                      "QTabBar::tab { background: #f1f5f9; color: #475569; padding: 8px 14px;"
+                      " border: 1px solid #e2e8f0; border-bottom: none;"
+                      " border-top-left-radius: 6px; border-top-right-radius: 6px;"
+                      " margin-right: 2px; font-weight: 700; }"
+                      "QTabBar::tab:selected { background: #ffffff; color: #1e3a8a;"
+                      " border-color: #1e3a8a; }"
+                      "QTabBar::tab:hover { color: #0f172a; }"));
+    }
+
+    for (QTableWidget* grid : {m_gridDisponibilidad, m_gridPreferencias}) {
+        if (!grid)
+            continue;
+        // La retícula se dibuja con `showGrid(true)`; aquí solo se define su
+        // color. Las cabeceras llevan además separadores propios para que las
+        // filas/columnas se distingan aunque la celda esté pintada.
+        grid->setShowGrid(true);
+        grid->setStyleSheet(
+            QStringLiteral("QTableWidget { border: 1px solid %1; gridline-color: %2;"
+                           " background-color: %3; color: %4; }"
+                           "QHeaderView::section { background-color: %5; border: none;"
+                           " border-right: 1px solid %2; border-bottom: 1px solid %2;"
+                           " font-size: 11px; color: %6; padding: 3px; }")
+                .arg(panelBorde, lineaRejilla, tablaFondo, tablaTexto, tablaHeader,
+                     headerTexto));
+    }
+
+    for (QListWidget* lista : {m_listTitulares, m_listSuplentes}) {
+        if (!lista)
+            continue;
+        lista->setStyleSheet(
+            QStringLiteral("QListWidget { background-color: %1; color: %2;"
+                           " border: 1px solid %3; border-radius: 6px; padding: 4px; }"
+                           "QListWidget::item { padding: 4px; }")
+                .arg(campoFondo, tablaTexto, campoBorde));
+    }
+
+    for (QLabel* help : findChildren<QLabel*>(QStringLiteral("TeacherHelp")))
+        help->setStyleSheet(QStringLiteral("font-size: 11px; color: %1;").arg(subColor));
+    for (QLabel* legend : findChildren<QLabel*>(QStringLiteral("TeacherLegendText")))
+        legend->setStyleSheet(QStringLiteral("font-size: 11px; color: %1;").arg(subColor));
+    for (QLabel* section : findChildren<QLabel*>(QStringLiteral("TeacherSectionTitle")))
+        section->setStyleSheet(
+            QStringLiteral("font-size: 12px; font-weight: 700; color: %1;").arg(tituloColor));
+    if (m_avisoMaterias)
+        m_avisoMaterias->setStyleSheet(
+            QStringLiteral("font-size: 11px; font-weight: 600; color: %1;")
+                .arg(modoOscuro ? QStringLiteral("#fca5a5") : QStringLiteral("#b91c1c")));
+    if (m_estadoGuardado)
+        m_estadoGuardado->setStyleSheet(
+            QStringLiteral("font-size: 11px; color: %1;").arg(subColor));
+
+    for (QPushButton* btn : findChildren<QPushButton*>(QStringLiteral("TeacherManageButton")))
+        btn->setStyleSheet(
+            QStringLiteral("QPushButton { background-color: %1; color: %2; font-weight: 700;"
+                           " padding: 7px 12px; border-radius: 6px; border: 1px solid %3; }")
+                .arg(campoFondo, tablaTexto, campoBorde));
+
+    for (QPushButton* btn : findChildren<QPushButton*>(QStringLiteral("TeacherSaveButton")))
+        btn->setStyleSheet(
+            QStringLiteral("QPushButton { background-color: %1; color: white; font-weight: 700;"
+                           " padding: 8px 18px; border-radius: 6px; border: none; }"
+                           "QPushButton:hover { background-color: %2; }"
+                           "QPushButton:disabled { background-color: %3; color: %4; }")
+                .arg(acento, acentoHover,
+                     modoOscuro ? QStringLiteral("#333333") : QStringLiteral("#e5e7eb"),
+                     subColor));
+
+    for (QPushButton* btn : findChildren<QPushButton*>(QStringLiteral("TeacherDiscardButton")))
+        btn->setStyleSheet(
+            QStringLiteral("QPushButton { background-color: %1; color: %2; font-weight: 600;"
+                           " padding: 8px 14px; border-radius: 6px; border: 1px solid %3; }"
+                           "QPushButton:disabled { color: %4; }")
+                .arg(campoFondo, tablaTexto, campoBorde, subColor));
+
+    if (m_registerButton) {
+        m_registerButton->setStyleSheet(
+            QStringLiteral("QPushButton { background-color: %1; color: white; font-weight: bold;"
+                           " padding: 10px 20px; border-radius: 6px; font-size: 14px; }"
+                           "QPushButton:hover { background-color: %2; }")
+                .arg(acento, acentoHover));
+    }
+
+    for (QPushButton* btn : findChildren<QPushButton*>(QStringLiteral("TeacherEditButton")))
+        btn->setStyleSheet(
+            QStringLiteral("color: %1; background: transparent; border: none; font-weight: bold;")
+                .arg(modoOscuro ? QStringLiteral("#93c5fd") : QStringLiteral("#2563eb")));
+    for (QPushButton* btn : findChildren<QPushButton*>(QStringLiteral("TeacherDeleteButton")))
+        btn->setStyleSheet(
+            QStringLiteral("color: %1; background: transparent; border: none; font-weight: bold;")
+                .arg(modoOscuro ? QStringLiteral("#fca5a5") : QStringLiteral("#dc2626")));
+
+    repintarRejillas();
 }

@@ -11,20 +11,27 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QHeaderView>
+#include <QImage>
+#include <QLabel>
 #include <QPalette>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QTableWidget>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTime>
 #include <QVBoxLayout>
 
 #include <backend/services/NucleoDatos.hpp>
 #include <seed/sembrador.hpp>
 
 #include "dialogs/schedule_theme.hpp"
+#include "services/preferencias_docente_ui.hpp"
 #include "views/schedule_generation_widget.hpp"
+#include "views/teacher_list_widget.hpp"
 #include "widgets/combo_multiple.hpp"
 #include "widgets/selector_materias.hpp"
 
@@ -164,6 +171,14 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
 
+        // La vista lee de QSettings las preferencias de los docentes (turno,
+        // plan y año): se aíslan en un espacio propio para no depender de la
+        // configuración de la máquina.
+        PreferenciasDocenteUI::usarOrganizacion(
+            QStringLiteral("LiceoRobertSerraPrueba"),
+            QStringLiteral("GestorHorariosPrueba"));
+        PreferenciasDocenteUI::limpiar();
+
         seed::OpcionesAplicacion siembra;
         siembra.rutaDb = dir.filePath(QStringLiteral("centro.db"));
         const seed::ResultadoAplicacion sembrado = seed::aplicar(siembra);
@@ -200,10 +215,11 @@ private slots:
             QCOMPARE(comboAnios->count(), 5); // el conjunto siembra 5 años
             QCOMPARE(comboAnios->resumen(), QStringLiteral("Todos"));
 
-            // Materias suplentes: botón que abre la rejilla de materias.
-            auto* botonSuplentes =
-                qobject_cast<BotonMateriasSuplentes*>(tablaDocentes->cellWidget(0, 7));
-            QVERIFY2(botonSuplentes, "la columna «Materias suplentes» debe ser un botón");
+            // La tabla solo lleva las columnas de configuración del docente.
+            QCOMPARE(tablaDocentes->columnCount(), 6);
+
+            // Materias suplentes: ya no forman parte de la tabla de docentes.
+            QVERIFY(!tablaDocentes->cellWidget(0, 7));
 
             // Todos los popups de la vista llevan la paleta del tema (en claro,
             // fondo claro; sin esto el delegado pinta los ítems en negro).
@@ -232,6 +248,286 @@ private slots:
             compruebaPopups(oscuro);
         }
         QSqlDatabase::removeDatabase(conexion);
+    }
+
+    /// Un alta de docente en la base debe aparecer al entrar de nuevo en la
+    /// vista de generación, sin perder los ajustes ya hechos en las filas.
+    void sincronizaDocentesNuevosSinPerderLoAjustado()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        // Aislar QSettings (la vista precarga turno/plan/año del docente).
+        PreferenciasDocenteUI::usarOrganizacion(
+            QStringLiteral("LiceoRobertSerraPrueba"),
+            QStringLiteral("GestorHorariosPrueba"));
+        PreferenciasDocenteUI::limpiar();
+
+        seed::OpcionesAplicacion siembra;
+        siembra.rutaDb = dir.filePath(QStringLiteral("centro.db"));
+        QVERIFY2(seed::aplicar(siembra).ok(), "no se pudo sembrar el centro");
+
+        const QString conexion = QStringLiteral("test_selector_generacion_sync");
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), conexion);
+            db.setDatabaseName(siembra.rutaDb);
+            QVERIFY2(db.open(), qPrintable(db.lastError().text()));
+            NucleoDatos nucleo(db);
+
+            ScheduleGenerationWidget vista;
+            vista.setNucleoDatos(&nucleo);
+
+            auto* tabla =
+                vista.findChild<QTableWidget*>(QStringLiteral("genTablaDocentes"));
+            QVERIFY(tabla);
+            const int inicial = tabla->rowCount();
+            QVERIFY(inicial > 0);
+            const QString primerDocente = tabla->item(0, 0)->text();
+
+            // Ajuste manual en la primera fila: debe sobrevivir a la sincronización.
+            auto* turno = qobject_cast<QComboBox*>(tabla->cellWidget(0, 3));
+            QVERIFY(turno);
+            const int indiceManana = turno->findText(QStringLiteral("Mañana"));
+            QVERIFY(indiceManana > 0);
+            turno->setCurrentIndex(indiceManana);
+
+            // Preferencias editadas después de crear la vista: al volver a
+            // sincronizar, las filas limpias quedan precargadas aunque el
+            // conjunto de docentes no haya cambiado.
+            const QString segundoDocente = tabla->item(1, 0)->text();
+            QString idSegundo;
+            for (const ProfesorDTO& docente : nucleo.listarDocentes().valor) {
+                if (docente.nombre == segundoDocente)
+                    idSegundo = docente.id;
+            }
+            QVERIFY(!idSegundo.isEmpty());
+
+            PreferenciasDocenteUI::Preferencia preferencia;
+            preferencia.turno = QStringLiteral("Tarde");
+            preferencia.plan = QStringLiteral("31059");
+            preferencia.anio = 2;
+            PreferenciasDocenteUI::guardar(idSegundo, preferencia);
+
+            vista.sincronizarDocentes();
+            QCOMPARE(qobject_cast<QComboBox*>(tabla->cellWidget(1, 3))->currentText(),
+                     QStringLiteral("Tarde"));
+            QCOMPARE(qobject_cast<QComboBox*>(tabla->cellWidget(1, 4))->currentText(),
+                     QStringLiteral("31059"));
+            auto* aniosSegundo = qobject_cast<ComboMultiple*>(tabla->cellWidget(1, 5));
+            QVERIFY(aniosSegundo);
+            QCOMPARE(aniosSegundo->datosSeleccionados(), QVariantList{2});
+
+            const auto creado = nucleo.crearDocente(
+                QStringLiteral("T999"), QStringLiteral("Docente Nuevo"),
+                QStringLiteral("t999@centro-de-prueba.edu.ve"));
+            QVERIFY2(creado.ok, qPrintable(creado.mensajeError));
+
+            vista.sincronizarDocentes();
+            QCOMPARE(tabla->rowCount(), inicial + 1);
+
+            int filaNuevo = -1;
+            int filaPrimero = -1;
+            for (int fila = 0; fila < tabla->rowCount(); ++fila) {
+                const QString nombre = tabla->item(fila, 0)->text();
+                if (nombre == QStringLiteral("Docente Nuevo"))
+                    filaNuevo = fila;
+                if (nombre == primerDocente)
+                    filaPrimero = fila;
+            }
+            QVERIFY2(filaNuevo >= 0, "el docente nuevo debe aparecer en la tabla");
+            QVERIFY(filaPrimero >= 0);
+            QCOMPARE(qobject_cast<QComboBox*>(tabla->cellWidget(filaPrimero, 3))->currentText(),
+                     QStringLiteral("Mañana"));
+
+            QVERIFY(nucleo.eliminarDocente(QStringLiteral("T999")));
+            vista.sincronizarDocentes();
+            QCOMPARE(tabla->rowCount(), inicial);
+        }
+        QSqlDatabase::removeDatabase(conexion);
+    }
+
+    /// El panel de docentes (#94) guarda en la base la disponibilidad y las
+    /// preferencias marcadas en las rejillas.
+    void elPanelDelDocentePersisteDisponibilidadYPreferencias()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        PreferenciasDocenteUI::usarOrganizacion(
+            QStringLiteral("LiceoRobertSerraPruebaPanel"),
+            QStringLiteral("GestorHorariosPruebaPanel"));
+        PreferenciasDocenteUI::limpiar();
+
+        seed::OpcionesAplicacion siembra;
+        siembra.rutaDb = dir.filePath(QStringLiteral("panel_docente.db"));
+        const seed::ResultadoAplicacion sembrado = seed::aplicar(siembra);
+        QVERIFY2(sembrado.ok(), qPrintable(sembrado.detalle));
+
+        const QString conexion = QStringLiteral("test_panel_docente");
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), conexion);
+            db.setDatabaseName(siembra.rutaDb);
+            QVERIFY2(db.open(), qPrintable(db.lastError().text()));
+
+            NucleoDatos nucleo(db);
+            TeacherListWidget vista;
+            vista.setNucleoDatos(&nucleo);
+            vista.actualizarTema(true);
+            vista.actualizarTema(false);
+
+            auto* tabla = vista.findChild<QTableWidget*>(QStringLiteral("TeacherTable"));
+            QVERIFY(tabla);
+            QVERIFY(tabla->rowCount() > 0);
+
+            tabla->setCurrentCell(0, 0);
+            QVERIFY(QMetaObject::invokeMethod(&vista, "onDocenteSeleccionado"));
+
+            auto* gridDisp = vista.findChild<QTableWidget*>(QStringLiteral("AvailabilityGrid"));
+            auto* gridPref = vista.findChild<QTableWidget*>(QStringLiteral("PreferencesGrid"));
+            QVERIFY(gridDisp && gridPref);
+            QVERIFY(gridDisp->rowCount() > 0);
+
+            const QString cedula = tabla->item(0, 0)->text();
+
+            int filaDisp = -1;
+            int colDisp = -1;
+            for (int r = 0; r < gridDisp->rowCount() && filaDisp < 0; ++r) {
+                for (int c = 0; c < gridDisp->columnCount(); ++c) {
+                    auto* item = gridDisp->item(r, c);
+                    if (item && item->toolTip() == QStringLiteral("Disponible")) {
+                        filaDisp = r;
+                        colDisp = c;
+                        break;
+                    }
+                }
+            }
+            QVERIFY2(filaDisp >= 0, "debe existir alguna hora disponible en el seed");
+            QVERIFY(QMetaObject::invokeMethod(&vista, "onDisponibilidadCellClicked",
+                                              Q_ARG(int, filaDisp), Q_ARG(int, colDisp)));
+
+            int filaPref = -1;
+            int colPref = -1;
+            for (int r = 0; r < gridPref->rowCount() && filaPref < 0; ++r) {
+                for (int c = 0; c < gridPref->columnCount(); ++c) {
+                    auto* item = gridPref->item(r, c);
+                    auto* disp = gridDisp->item(r, c);
+                    if (item && disp
+                        && item->toolTip() == QStringLiteral("Sin preferencia")
+                        && disp->toolTip() == QStringLiteral("Disponible")) {
+                        filaPref = r;
+                        colPref = c;
+                        break;
+                    }
+                }
+            }
+            QVERIFY2(filaPref >= 0, "debe existir alguna hora libre para preferir");
+            QVERIFY(QMetaObject::invokeMethod(&vista, "onPreferenciasCellClicked",
+                                              Q_ARG(int, filaPref), Q_ARG(int, colPref)));
+
+            auto* botonGuardar =
+                vista.findChild<QPushButton*>(QStringLiteral("TeacherSaveButton"));
+            QVERIFY(botonGuardar);
+            QVERIFY(botonGuardar->isEnabled());
+            botonGuardar->click();
+
+            const auto guardado = nucleo.obtenerDocente(cedula);
+            QVERIFY(guardado.ok);
+
+            int duracion = 35;
+            if (const auto config = nucleo.configuracionHoraria(); config.ok)
+                duracion = config.valor.duracionMinutos;
+
+            const QString etiquetaDisp = gridDisp->verticalHeaderItem(filaDisp)->text();
+            const QTime inicioDisp = QTime::fromString(etiquetaDisp.left(5),
+                                                       QStringLiteral("HH:mm"));
+            QVERIFY(inicioDisp.isValid());
+            const QTime finDisp = inicioDisp.addSecs(duracion * 60);
+
+            bool cubierta = false;
+            for (const DisponibilidadDTO& disp : guardado.valor.disponibilidad) {
+                if (disp.franja.dia == colDisp + 1
+                    && disp.franja.inicio <= inicioDisp
+                    && disp.franja.fin >= finDisp) {
+                    cubierta = true;
+                    break;
+                }
+            }
+            QVERIFY2(!cubierta, "la hora marcada como no disponible no debe persistir como disponible");
+
+            const QString etiquetaPref = gridPref->verticalHeaderItem(filaPref)->text();
+            const QTime inicioPref = QTime::fromString(etiquetaPref.left(5),
+                                                       QStringLiteral("HH:mm"));
+            QVERIFY(inicioPref.isValid());
+
+            bool preferida = false;
+            for (const PreferenciaDTO& pref : guardado.valor.preferencias) {
+                if (pref.sentido == SentidoPreferencia::Preferida
+                    && pref.franja.dia == colPref + 1
+                    && pref.franja.inicio == inicioPref) {
+                    preferida = true;
+                    break;
+                }
+            }
+            QVERIFY2(preferida, "la hora preferida debe quedar guardada en la base");
+
+            QCOMPARE(gridDisp->item(filaDisp, colDisp)->toolTip(),
+                     QStringLiteral("No disponible"));
+        }
+        QSqlDatabase::removeDatabase(conexion);
+    }
+
+    /// La leyenda de colores de las rejillas de docentes debe mostrar el texto
+    /// que explica cada color, no solo el cuadro de color.
+    void laLeyendaDelPanelDocenteMuestraSuTexto()
+    {
+        TeacherListWidget vista;
+        vista.resize(1280, 800);
+        vista.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&vista));
+
+        auto* tabs = vista.findChild<QTabWidget*>(QStringLiteral("TeacherTabs"));
+        QVERIFY(tabs);
+
+        const auto leyendas = vista.findChildren<QLabel*>(QStringLiteral("TeacherLegendText"));
+        QCOMPARE(leyendas.size(), 5);
+
+        // Las dos primeras pestañas (disponibilidad y preferencias) llevan leyenda.
+        for (int pagina = 0; pagina < 2; ++pagina) {
+            tabs->setCurrentIndex(pagina);
+            QCoreApplication::processEvents();
+
+            int visibles = 0;
+            for (QLabel* leyenda : leyendas) {
+                if (!leyenda->isVisible())
+                    continue;
+                ++visibles;
+                QVERIFY2(!leyenda->text().isEmpty(),
+                         "cada color de la leyenda debe llevar su texto");
+                QVERIFY2(leyenda->width() > 0,
+                         qPrintable(QStringLiteral("la leyenda '%1' quedo sin ancho")
+                                        .arg(leyenda->text())));
+
+                // Comprueba que el texto se pinta de verdad: el fondo del QLabel
+                // es transparente, asi que cualquier pixel con alfa es tinta.
+                QImage imagen(leyenda->size(), QImage::Format_ARGB32_Premultiplied);
+                imagen.fill(Qt::transparent);
+                leyenda->render(&imagen);
+                int tinta = 0;
+                for (int y = 0; y < imagen.height() && tinta == 0; ++y) {
+                    const auto* fila = reinterpret_cast<const QRgb*>(imagen.constScanLine(y));
+                    for (int x = 0; x < imagen.width(); ++x) {
+                        if (qAlpha(fila[x]) > 0) {
+                            tinta = 1;
+                            break;
+                        }
+                    }
+                }
+                QVERIFY2(tinta > 0,
+                         qPrintable(QStringLiteral("la leyenda '%1' no dibuja texto")
+                                        .arg(leyenda->text())));
+            }
+            QVERIFY2(visibles > 0, "la pestaña debe mostrar su leyenda");
+        }
     }
 };
 

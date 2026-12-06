@@ -1,33 +1,35 @@
 /**
  * @file teacher_list_widget.hpp
- * @brief Widget para el listado y gestión de docentes
+ * @brief Listado de docentes con panel de disponibilidad, preferencias y materias.
+ *
+ * El panel derecho implementa las issues #94 y #95: pestañas reales, rejilla
+ * construida con los turnos/recesos y la duración de franja de la base, y
+ * gestión de materias titulares/suplentes. Todo se guarda en la base de datos
+ * mediante `NucleoDatos::guardarFichaDocente`.
  */
 
 #pragma once
 
 #include <QWidget>
 #include <QTableWidget>
-#include <QListWidget>
 #include <QPushButton>
 #include <QLabel>
-#include <QStackedWidget>
 #include <QSet>
-#include <QPair>
 #include <QStringList>
+#include <QTime>
+#include <QVector>
 
-// Declaración adelantada
 class NucleoDatos;
 class InternalClient;
-
-// Tipo auxiliar para identificar una celda (Fila, Columna) de la rejilla
-typedef QPair<int, int> CeldaRejilla;
+class QTabWidget;
+class QListWidget;
 
 class TeacherListWidget : public QWidget
 {
     Q_OBJECT
 public:
     explicit TeacherListWidget(QWidget *parent = nullptr);
-    ~TeacherListWidget() = default;
+    ~TeacherListWidget() override = default;
 
     void setNucleoDatos(NucleoDatos* nucleo);
     void setClient(InternalClient* client);
@@ -37,90 +39,82 @@ public slots:
     void cargarDocentes();
 
 private slots:
-    // Flujo CRUD de Docentes
     void abrirFormularioNuevo();
     void abrirFormularioEditar(int fila);
     void eliminarDocente(int fila);
-
-    // Selección principal
     void onDocenteSeleccionado();
 
-    // Sistema de Pestañas
-    void cambiarPestana(int indice);
-
-    // Interacción dinámica en las rejillas
     void onDisponibilidadCellClicked(int fila, int columna);
     void onPreferenciasCellClicked(int fila, int columna);
-
-    // Interacción en Panel de Asignaturas (#95)
-    void onEditarTitularesClicked();
-    void onEditarSuplentesClicked();
-
-    // Control de cambios
+    void gestionarTitulares();
+    void gestionarSuplentes();
     void guardarCambios();
     void descartarCambios();
 
 private:
-    void setupUi();
-    void setupPanelDerecho(class QVBoxLayout* rightLayout);
+    /// Una fila de las rejillas: una hora académica o un evento/receso.
+    struct FilaRejilla {
+        bool receso = false;
+        QString turno;
+        int slot = -1;
+        QTime inicioSlot;   ///< Hora del bloque según el modelo del solver.
+        QTime finSlot;
+        QString etiqueta;   ///< Hora real mostrada al usuario.
+    };
 
-    // Funciones auxiliares
-    void construirRejillasDinamicas();
+    void setupUi();
+    void construirRejillas();
     void repintarRejillas();
     void repintarAsignaturas();
-    void evaluarCambiosSinGuardar();
+    void actualizarEstadoCambios();
+    void actualizarTitulosPestanas();
 
-    // Punteros de interfaz izquierda
+    void cargarDocenteActual();
+    void limpiarPanelDocente();
+    void seleccionarFilaPorCedula(const QString& cedula);
+    bool pedirConfirmacionCambios();
+
+    bool tieneCambios() const;
+    bool celdaDisponible(int fila, int columna) const;
+
+    NucleoDatos* m_nucleo = nullptr;
+    InternalClient* m_client = nullptr;
+
+    // Columna izquierda
     QTableWidget* m_table = nullptr;
     QPushButton* m_registerButton = nullptr;
 
-    // Punteros de interfaz derecha (Cabecera)
+    // Columna derecha
     QLabel* m_detalleNombre = nullptr;
-
-    // Sistema de Pestañas
-    QPushButton* m_btnTabDisponibilidad = nullptr;
-    QPushButton* m_btnTabPreferencias = nullptr;
-    QPushButton* m_btnTabAsignaturas = nullptr;
-    QStackedWidget* m_stackedViews = nullptr;
-
-    // Contenido de las pestañas de rejillas
+    QTabWidget* m_tabs = nullptr;
     QTableWidget* m_gridDisponibilidad = nullptr;
     QTableWidget* m_gridPreferencias = nullptr;
-
-    // Contenido Pestaña Asignaturas (Issue #95)
-    QLabel* m_avisoSinMaterias = nullptr;
     QListWidget* m_listTitulares = nullptr;
     QListWidget* m_listSuplentes = nullptr;
-    QPushButton* m_btnEditarTitulares = nullptr;
-    QPushButton* m_btnEditarSuplentes = nullptr;
-
-    // Controles de Guardado
+    QPushButton* m_btnGestionarTitulares = nullptr;
+    QPushButton* m_btnGestionarSuplentes = nullptr;
+    QLabel* m_avisoMaterias = nullptr;
+    QLabel* m_estadoGuardado = nullptr;
     QWidget* m_panelGuardado = nullptr;
     QPushButton* m_btnGuardar = nullptr;
     QPushButton* m_btnDescartar = nullptr;
 
-    // Punteros de datos
-    NucleoDatos* m_nucleo = nullptr;
-    InternalClient* m_client = nullptr;
-
-    // --- ESTADO INTERNO DEL PANEL DERECHO ---
+    // Estado de la ficha seleccionada
+    QVector<FilaRejilla> m_filas;
+    QString m_cedulaActual;
+    int m_filaActual = -1;
+    bool m_gridConstruida = false;
     bool m_isDark = false;
-    int m_idDocenteActual = -1;
 
-    // Estado Rejillas (#94)
-    QSet<CeldaRejilla> m_noDisponibleOriginal;
-    QSet<CeldaRejilla> m_noDisponibleModificado;
-    QSet<CeldaRejilla> m_preferidoOriginal;
-    QSet<CeldaRejilla> m_preferidoModificado;
+    QSet<int> m_noDisponible;
+    QSet<int> m_noDisponibleOriginal;
+    QSet<int> m_preferidas;
+    QSet<int> m_preferidasOriginal;
+    QSet<int> m_evitadas;
+    QSet<int> m_evitadasOriginal;
 
-    // Estado Asignaturas (#95)
+    QStringList m_titulares;
     QStringList m_titularesOriginal;
-    QStringList m_titularesModificado;
+    QStringList m_suplentes;
     QStringList m_suplentesOriginal;
-    QStringList m_suplentesModificado;
 };
-
-// Necesario para que QSet pueda manejar nuestro typedef QPair
-inline uint qHash(const CeldaRejilla &key, uint seed = 0) {
-    return qHash(key.first, seed) ^ qHash(key.second, seed);
-}
