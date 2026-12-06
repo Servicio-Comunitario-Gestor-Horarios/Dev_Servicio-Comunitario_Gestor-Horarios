@@ -366,6 +366,7 @@ void MainWindow::aplicarTemaGlobal(bool modoOscuro) {
 
             // Textos
             "QLabel { background: transparent; color: #ffffff; border: none; }"
+            "QCheckBox { color: #ffffff; background: transparent; }"
             "QHeaderView::section { background-color: #252525; color: #ffffff; border: none; border-bottom: 1px solid #333333; padding: 12px; }"
 
             // Menú desplegable
@@ -405,6 +406,7 @@ void MainWindow::aplicarTemaGlobal(bool modoOscuro) {
             "#RightContainer, #ContenedorVistas { background: transparent; border: none; }"
 
             "QLabel { background: transparent; color: #334155; border: none; }"
+            "QCheckBox { color: #334155; background: transparent; }"
             "QHeaderView::section { background-color: white; color: #374151; border: none; border-bottom: 1px solid #e0e0e0; padding: 12px; }"
 
             "#MenuIcono { background: transparent; color: #334155; border: none; }"

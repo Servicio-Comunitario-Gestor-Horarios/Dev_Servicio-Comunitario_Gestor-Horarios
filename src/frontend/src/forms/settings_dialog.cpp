@@ -559,8 +559,8 @@ private:
 
 SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
     setWindowTitle("Configuración del Sistema");
-    setMinimumSize(720, 540);
-    resize(760, 560);
+    setMinimumSize(720, 620);
+    resize(760, 660);
 
     setWindowModality(Qt::ApplicationModal);
     setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
@@ -647,12 +647,15 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
     m_spinDuracion->setValue(35);
 
     auto *diasWidget = new QWidget(avanzadoTab);
-    auto *diasLayout = new QHBoxLayout(diasWidget);
+    auto *diasLayout = new QVBoxLayout(diasWidget);
     diasLayout->setContentsMargins(0, 0, 0, 0);
-    diasLayout->setSpacing(10);
-    const QStringList nombresDias = {QStringLiteral("Lun"), QStringLiteral("Mar"),
-                                     QStringLiteral("Mié"), QStringLiteral("Jue"),
-                                     QStringLiteral("Vie"), QStringLiteral("Sáb")};
+    diasLayout->setSpacing(4);
+    auto *diasTitulo = new QLabel("Días a planificar", diasWidget);
+    diasTitulo->setStyleSheet("font-weight: 600;");
+    diasLayout->addWidget(diasTitulo);
+    const QStringList nombresDias = {QStringLiteral("Lunes"), QStringLiteral("Martes"),
+                                     QStringLiteral("Miércoles"), QStringLiteral("Jueves"),
+                                     QStringLiteral("Viernes"), QStringLiteral("Sábado")};
     for (int i = 0; i < PreferenciasGeneracion::kDiasMaximo; ++i) {
         m_checksDias[i] = new QCheckBox(nombresDias[i], diasWidget);
         m_checksDias[i]->setObjectName(QStringLiteral("DiaCheck%1").arg(i + 1));
@@ -677,7 +680,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
     m_checkAulaFija->setChecked(true);
 
     form->addRow("Duración de la hora académica (bloque)", m_spinDuracion);
-    form->addRow("Días a planificar", diasWidget);
+    form->addRow(diasWidget);
     form->addRow("Año máximo permitido", m_comboMaxAnios);
     form->addRow(QString(), m_checkAulaFija);
 
