@@ -13,6 +13,7 @@
 #include "backend/database/respaldo.hpp"
 #include "backend/services/NucleoDatos.hpp"
 #include "common/tipo_general.hpp"
+#include "common/tipos_aula_base.hpp"
 #include "datos/ContextoBaseDatos.hpp"
 #include "seed/docentes.hpp"
 
@@ -41,7 +42,7 @@ int contarFilas(QSqlDatabase& db, const QString& tabla) {
 }
 
 /// ¿La base tiene esta tabla? Sirve para las tablas auxiliares que crea el frontend
-/// bajo demanda y que no forman parte del esquema versionado (v6).
+/// bajo demanda y que no forman parte del esquema versionado (v8).
 bool existeTabla(QSqlDatabase& db, const QString& tabla) {
     QSqlQuery q(db);
     q.prepare(QStringLiteral(
@@ -50,12 +51,17 @@ bool existeTabla(QSqlDatabase& db, const QString& tabla) {
     return q.exec() && q.next();
 }
 
-/// Filas de `TiposAula` que no son el tipo general: la fila que garantiza el esquema
-/// (015 RF-1) no convierte una base recién creada en «base con datos». -1 si falla.
+/// Filas de `TiposAula` que no son uno de los tres tipos básicos: las filas que garantiza
+/// el esquema en cada base nueva no convierten una base recién creada en «base con datos».
+/// -1 si falla.
 int contarTiposAulaDeDominio(QSqlDatabase& db) {
     QSqlQuery q(db);
-    q.prepare(QStringLiteral("SELECT COUNT(*) FROM TiposAula WHERE clave <> :clave"));
-    q.bindValue(QStringLiteral(":clave"), tipo_general::clave());
+    q.prepare(QStringLiteral("SELECT COUNT(*) FROM TiposAula "
+                             "WHERE clave <> :general AND clave <> :laboratorio "
+                             "AND clave <> :cancha"));
+    q.bindValue(QStringLiteral(":general"), tipo_general::clave());
+    q.bindValue(QStringLiteral(":laboratorio"), tipos_aula_base::claveLaboratorio());
+    q.bindValue(QStringLiteral(":cancha"), tipos_aula_base::claveCancha());
     if (!q.exec() || !q.next()) {
         return -1;
     }
@@ -548,16 +554,20 @@ ResultadoAplicacion aplicar(const OpcionesAplicacion& opciones) {
             const QString nombre = QString::fromLatin1(tabla);
             bool borrado = false;
             if (nombre == QStringLiteral("TiposAula")) {
-                // El tipo general está protegido contra el borrado (015 RF-3, disparador del
-                // esquema): el reemplazo borra los especializados y lo conserva.
+                // Los tres tipos básicos los garantiza el esquema: el reemplazo borra los
+                // tipos adicionales y conserva general, laboratorio y cancha.
                 QSqlQuery borrarTipos(db);
                 borrarTipos.prepare(QStringLiteral(
-                    "DELETE FROM TiposAula WHERE clave <> :clave"));
-                borrarTipos.bindValue(QStringLiteral(":clave"), tipo_general::clave());
+                    "DELETE FROM TiposAula WHERE clave <> :general "
+                    "AND clave <> :laboratorio AND clave <> :cancha"));
+                borrarTipos.bindValue(QStringLiteral(":general"), tipo_general::clave());
+                borrarTipos.bindValue(QStringLiteral(":laboratorio"),
+                                      tipos_aula_base::claveLaboratorio());
+                borrarTipos.bindValue(QStringLiteral(":cancha"), tipos_aula_base::claveCancha());
                 borrado = borrarTipos.exec();
             } else if (nombre == QStringLiteral("Profesor_Materia_Suplente") &&
                        !existeTabla(db, nombre)) {
-                // Tabla auxiliar opcional: en una base del esquema v6 no existe.
+                // Tabla auxiliar opcional: en una base del esquema v8 no existe.
                 continue;
             } else {
                 borrado = borrarTabla(nombre);
@@ -569,9 +579,9 @@ ResultadoAplicacion aplicar(const OpcionesAplicacion& opciones) {
         }
     }
 
-    // Tipos de aula (RF-3/RF-5): el catálogo declarado se inserta antes que las aulas y las
-    // materias, que lo referencian. El tipo general lo garantiza el esquema (015 RF-1/RF-5)
-    // y aquí solo se resuelve su id.
+    // Tipos de aula (RF-3/RF-5): los tipos adicionales del perfil se insertan antes que las
+    // aulas y las materias, que los referencian. Los tres básicos (general, laboratorio y
+    // cancha) los garantiza el esquema, así que se resuelven todos desde la base.
     QHash<QString, int> idTipoAula;
     for (const QString& tipo : perfil.tiposAula) {
         const auto creado = nucleo.crearTipoAula(tipo);
@@ -581,14 +591,18 @@ ResultadoAplicacion aplicar(const OpcionesAplicacion& opciones) {
         idTipoAula.insert(tipo, creado.valor.id);
     }
     {
-        QSqlQuery general(db);
-        general.prepare(QStringLiteral("SELECT id FROM TiposAula WHERE clave = :clave"));
-        general.bindValue(QStringLiteral(":clave"), tipo_general::clave());
-        if (!general.exec() || !general.next()) {
+        QSqlQuery tipos(db);
+        if (!tipos.exec(QStringLiteral("SELECT nombre, id FROM TiposAula"))) {
+            return abortar(QStringLiteral(
+                "No se pudieron leer los tipos de aula; no se puede sembrar el centro."));
+        }
+        while (tipos.next()) {
+            idTipoAula.insert(tipos.value(0).toString(), tipos.value(1).toInt());
+        }
+        if (!idTipoAula.contains(tipo_general::nombre())) {
             return abortar(QStringLiteral(
                 "La base no tiene el tipo de aula general; no se puede sembrar el centro."));
         }
-        idTipoAula.insert(tipo_general::nombre(), general.value(0).toInt());
     }
 
     // Turnos y sus eventos (RF-7): 2 turnos de 8 franjas con receso en ambos y acto cívico

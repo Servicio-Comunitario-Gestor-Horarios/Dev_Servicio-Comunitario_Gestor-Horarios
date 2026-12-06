@@ -80,8 +80,9 @@ gestor-horarios-consola --db "%DB%" ^
 | Cancha | Tipo básico con aforo de 2 grupos simultáneos (se usa en Educación Física) |
 
 **Comprobaciones B1:** el desplegable de tipo de aula de Aulas y de Materias ofrece
-esos tres tipos básicos (el seed los crea; también se pueden añadir tipos propios);
-intentar borrar «Aula de estudio» falla con un mensaje que lo explica.
+esos tres tipos básicos desde que se crea la base (no dependen del seed); también se
+pueden añadir tipos propios. Intentar borrar «Aula de estudio» falla con un mensaje
+que lo explica.
 
 ---
 

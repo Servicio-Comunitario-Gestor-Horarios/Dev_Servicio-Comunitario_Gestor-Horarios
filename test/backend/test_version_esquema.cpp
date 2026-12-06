@@ -170,9 +170,9 @@ private:
 
 private slots:
 
-    void versionActual_esSiete()
+    void versionActual_esOcho()
     {
-        QCOMPARE(VersionEsquema::VERSION_ESQUEMA_ACTUAL, 7);
+        QCOMPARE(VersionEsquema::VERSION_ESQUEMA_ACTUAL, 8);
     }
 
     // ─── decidirApertura ────────────────────────────────────────────────────
@@ -238,19 +238,23 @@ private slots:
         cerrarBase(db);
     }
 
-    void crearEsquema_dejaElTipoGeneral()
+    void crearEsquema_dejaLosTresTiposBasicos()
     {
         QSqlDatabase db = abrirBaseEnMemoria();
         QVERIFY(VersionEsquema::crearEsquema(db));
 
-        // Toda base nueva queda con exactamente una fila del tipo general (RF-1).
+        // Toda base nueva queda con los tres tipos básicos, sin depender del seed (RF-1).
         QSqlQuery query(db);
-        QVERIFY2(query.exec(QStringLiteral("SELECT nombre, clave FROM TiposAula")),
+        QVERIFY2(query.exec(QStringLiteral("SELECT nombre, clave FROM TiposAula "
+                                           "ORDER BY nombre")),
                  qPrintable(query.lastError().text()));
-        QVERIFY(query.next());
-        QCOMPARE(query.value(0).toString(), QStringLiteral("Aula de estudio"));
-        QCOMPARE(query.value(1).toString(), QStringLiteral("aula de estudio"));
-        QVERIFY(!query.next()); // exactamente una fila
+        QVector<QStringList> filas;
+        while (query.next())
+            filas.append({query.value(0).toString(), query.value(1).toString()});
+        QCOMPARE(filas.size(), 3);
+        QVERIFY(filas.contains(QStringList{"Aula de estudio", "aula de estudio"}));
+        QVERIFY(filas.contains(QStringList{"Laboratorio", "laboratorio"}));
+        QVERIFY(filas.contains(QStringList{"Cancha", "cancha"}));
 
         cerrarBase(db);
     }
@@ -267,13 +271,13 @@ private slots:
         const QString nombreAntes = primera.value(1).toString();
         const QString claveAntes = primera.value(2).toString();
 
-        // Repetir el paso que garantiza el tipo general no lo duplica ni lo cambia.
+        // Repetir el paso que garantiza los tipos básicos no los duplica ni los cambia.
         QVERIFY(VersionEsquema::crearEsquema(db));
 
         QSqlQuery cuenta(db);
         QVERIFY(cuenta.exec(QStringLiteral("SELECT COUNT(*) FROM TiposAula")));
         QVERIFY(cuenta.next());
-        QCOMPARE(cuenta.value(0).toInt(), 1);
+        QCOMPARE(cuenta.value(0).toInt(), 3);
 
         QSqlQuery despues(db);
         QVERIFY(despues.exec(QStringLiteral("SELECT id, nombre, clave FROM TiposAula")));
@@ -666,9 +670,9 @@ private slots:
         QSqlDatabase db = abrirBaseEnMemoria();
         QVERIFY(VersionEsquema::crearEsquema(db));
 
-        QVERIFY(insertarTipo(db, QStringLiteral("Laboratorio"), QStringLiteral("laboratorio")));
+        QVERIFY(insertarTipo(db, QStringLiteral("Taller"), QStringLiteral("taller")));
         // Misma clave, distinta capitalización: la escritura directa se rechaza.
-        QVERIFY(!insertarTipo(db, QStringLiteral("laboratorio"), QStringLiteral("laboratorio")));
+        QVERIFY(!insertarTipo(db, QStringLiteral("taller"), QStringLiteral("taller")));
         cerrarBase(db);
     }
 
@@ -688,8 +692,8 @@ private slots:
         QSqlDatabase db = abrirBaseEnMemoria();
         QVERIFY(VersionEsquema::crearEsquema(db));
 
-        QVERIFY(!insertarTipo(db, QStringLiteral(" Laboratorio"), QStringLiteral(" laboratorio")));
-        QVERIFY(!insertarTipo(db, QStringLiteral("Laboratorio"), QString()));
+        QVERIFY(!insertarTipo(db, QStringLiteral(" Taller"), QStringLiteral(" taller")));
+        QVERIFY(!insertarTipo(db, QStringLiteral("Taller"), QString()));
         cerrarBase(db);
     }
 
@@ -721,18 +725,18 @@ private slots:
     {
         QSqlDatabase db = abrirBaseEnMemoria();
         QVERIFY(VersionEsquema::crearEsquema(db));
-        QVERIFY(insertarTipo(db, QStringLiteral("Laboratorio"), QStringLiteral("laboratorio")));
+        QVERIFY(insertarTipo(db, QStringLiteral("Taller"), QStringLiteral("taller")));
 
         // Control positivo: un tipo especializado sin dependientes se borra con normalidad.
         QSqlQuery borrado(db);
         QVERIFY2(borrado.exec(QStringLiteral(
-                     "DELETE FROM TiposAula WHERE clave = 'laboratorio'")),
+                     "DELETE FROM TiposAula WHERE clave = 'taller'")),
                  qPrintable(borrado.lastError().text()));
 
         QSqlQuery cuenta(db);
         QVERIFY(cuenta.exec(QStringLiteral("SELECT COUNT(*) FROM TiposAula")));
         QVERIFY(cuenta.next());
-        QCOMPARE(cuenta.value(0).toInt(), 1); // solo queda el tipo general
+        QCOMPARE(cuenta.value(0).toInt(), 3); // quedan los tres tipos básicos
 
         cerrarBase(db);
     }
@@ -1018,7 +1022,7 @@ private slots:
         // Cambiar el DDL sin subir la versión vuelve a romper las bases de los
         // usuarios: la marca ya no las distingue y solo el catálogo las rechaza.
         // Las entradas 2–5 son históricas: se calcularon con el resumen de solo tablas.
-        // Este test solo compara la entrada de VERSION_ESQUEMA_ACTUAL (v7), calculada con
+        // Este test solo compara la entrada de VERSION_ESQUEMA_ACTUAL (v8), calculada con
         // tablas, índices y disparadores.
         static const struct { int version; const char* huella; } HUELLAS_CONOCIDAS[] = {
             { 2, "b7684333c36458b0529308f9130e2a3b105c4cd4086b5f0e470a26ca917eb882" },
@@ -1030,6 +1034,8 @@ private slots:
             { 6, "15d99b8628a43a09542db1e0a443c15f52302ba893a6af107445370d9fe7ac3a" },
             // v7: la posición 0 de los eventos pasa el CHECK de `despues_de_slot`.
             { 7, "73234f800ffe03c0dbc065fd551da4f8e9d1f962d5983874366ebf3493307322" },
+            // v8: los tipos básicos se insertan en la base; el DDL no cambia respecto a v7.
+            { 8, "73234f800ffe03c0dbc065fd551da4f8e9d1f962d5983874366ebf3493307322" },
         };
 
         QSqlDatabase db = abrirBaseEnMemoria();

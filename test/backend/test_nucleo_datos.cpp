@@ -465,23 +465,23 @@ private slots:
 
     void tiposAula_altaListadoRenombradoBaja()
     {
-        QCOMPARE(m_nucleo->listarTiposAula().valor.size(), 1);   // el del init
+        QCOMPARE(m_nucleo->listarTiposAula().valor.size(), 3);   // los básicos del esquema
 
-        const auto creado = m_nucleo->crearTipoAula("Laboratorio");
+        const auto creado = m_nucleo->crearTipoAula("Taller");
         QVERIFY(creado.ok);
-        QCOMPARE(m_nucleo->listarTiposAula().valor.size(), 2);
+        QCOMPARE(m_nucleo->listarTiposAula().valor.size(), 4);
 
         const auto obtenido = m_nucleo->obtenerTipoAula(creado.valor.id);
         QVERIFY(obtenido.ok);
-        QCOMPARE(obtenido.valor.nombre, QStringLiteral("Laboratorio"));
+        QCOMPARE(obtenido.valor.nombre, QStringLiteral("Taller"));
 
-        const auto renombrado = m_nucleo->renombrarTipoAula(creado.valor.id, "Taller");
+        const auto renombrado = m_nucleo->renombrarTipoAula(creado.valor.id, "Zona");
         QVERIFY(renombrado.ok);
         QCOMPARE(m_nucleo->obtenerTipoAula(creado.valor.id).valor.nombre,
-                 QStringLiteral("Taller"));
+                 QStringLiteral("Zona"));
 
         QVERIFY(m_nucleo->eliminarTipoAula(creado.valor.id).ok);
-        QCOMPARE(m_nucleo->listarTiposAula().valor.size(), 1);
+        QCOMPARE(m_nucleo->listarTiposAula().valor.size(), 3);
     }
 
     // ─── Eventos por identidad ──────────────────────────────────────────────

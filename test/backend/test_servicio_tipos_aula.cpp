@@ -49,13 +49,13 @@ private slots:
 
     void crearTipoAula_exitoso()
     {
-        const auto resultado = m_servicio->crearTipoAula(QStringLiteral("  Laboratorio  "));
+        const auto resultado = m_servicio->crearTipoAula(QStringLiteral("  Taller  "));
 
         QVERIFY(resultado.ok);
         QVERIFY(resultado.valor.id > 0);
         // El nombre visible se conserva (solo recortado); la clave se pliega.
-        QCOMPARE(resultado.valor.nombre, QStringLiteral("Laboratorio"));
-        QCOMPARE(claveGuardada(resultado.valor.id), QStringLiteral("laboratorio"));
+        QCOMPARE(resultado.valor.nombre, QStringLiteral("Taller"));
+        QCOMPARE(claveGuardada(resultado.valor.id), QStringLiteral("taller"));
     }
 
     void crearTipoAula_acentuada_guardaClavePlegada()
@@ -77,7 +77,7 @@ private slots:
         QVERIFY(!espacios.ok);
         QVERIFY(espacios.mensajeError.contains(QStringLiteral("no puede estar vacío")));
 
-        QCOMPARE(contarTipos(), 1); // solo la fila del tipo general del esquema
+        QCOMPARE(contarTipos(), 3); // los tres tipos básicos del esquema
     }
 
     void crearTipoAula_duplicadoDelGeneral_falla()
@@ -88,36 +88,36 @@ private slots:
 
         QVERIFY(!duplicado.ok);
         QVERIFY(duplicado.mensajeError.contains(QStringLiteral("Ya existe")));
-        QCOMPARE(contarTipos(), 1);
+        QCOMPARE(contarTipos(), 3);
 
         // La misma prohibición alcanza a otra grafía (clave normalizada idéntica).
         const auto otraGrafia = m_servicio->crearTipoAula(QStringLiteral("AULA DE ESTUDIO"));
 
         QVERIFY(!otraGrafia.ok);
         QVERIFY(otraGrafia.mensajeError.contains(QStringLiteral("Ya existe")));
-        QCOMPARE(contarTipos(), 1);
+        QCOMPARE(contarTipos(), 3);
     }
 
     void crearTipoAula_duplicadoExacto_falla()
     {
-        QVERIFY(m_servicio->crearTipoAula(QStringLiteral("Laboratorio")).ok);
+        QVERIFY(m_servicio->crearTipoAula(QStringLiteral("Taller")).ok);
 
-        const auto duplicado = m_servicio->crearTipoAula(QStringLiteral("Laboratorio"));
+        const auto duplicado = m_servicio->crearTipoAula(QStringLiteral("Taller"));
 
         QVERIFY(!duplicado.ok);
         QVERIFY(duplicado.mensajeError.contains(QStringLiteral("Ya existe")));
-        QCOMPARE(contarTipos(), 2);
+        QCOMPARE(contarTipos(), 4);
     }
 
     void crearTipoAula_duplicadoSoloMayusculas_falla()
     {
-        QVERIFY(m_servicio->crearTipoAula(QStringLiteral("Laboratorio")).ok);
+        QVERIFY(m_servicio->crearTipoAula(QStringLiteral("Taller")).ok);
 
-        const auto duplicado = m_servicio->crearTipoAula(QStringLiteral("laboratorio"));
+        const auto duplicado = m_servicio->crearTipoAula(QStringLiteral("taller"));
 
         QVERIFY(!duplicado.ok);
         QVERIFY(duplicado.mensajeError.contains(QStringLiteral("Ya existe")));
-        QCOMPARE(contarTipos(), 2);
+        QCOMPARE(contarTipos(), 4);
     }
 
     void crearTipoAula_duplicadoAcentuado_falla()
@@ -128,7 +128,7 @@ private slots:
 
         QVERIFY(!duplicado.ok);
         QVERIFY(duplicado.mensajeError.contains(QStringLiteral("Ya existe")));
-        QCOMPARE(contarTipos(), 2);
+        QCOMPARE(contarTipos(), 4);
     }
 
     void crearTipoAula_duplicadoConEspaciosExtremos_falla()
@@ -139,7 +139,7 @@ private slots:
 
         QVERIFY(!duplicado.ok);
         QVERIFY(duplicado.mensajeError.contains(QStringLiteral("Ya existe")));
-        QCOMPARE(contarTipos(), 2);
+        QCOMPARE(contarTipos(), 4);
     }
 
     void crearTipoAula_claveDirectaSinNormalizar_frena()
@@ -155,45 +155,49 @@ private slots:
 
         QVERIFY(!duplicado.ok);
         QVERIFY(duplicado.mensajeError.contains(QStringLiteral("Ya existe")));
-        QCOMPARE(contarTipos(), 2);
+        QCOMPARE(contarTipos(), 4);
     }
 
     // ─── listar / obtener ───────────────────────────────────────────────────
 
-    void listarTiposAula_incluyeElGeneral()
+    void listarTiposAula_incluyeLosTiposBasicos()
     {
         const auto lista = m_servicio->listarTiposAula();
 
         QVERIFY(lista.ok);
-        QCOMPARE(lista.valor.size(), 1);
+        QCOMPARE(lista.valor.size(), 3);
         QCOMPARE(lista.valor[0].id, idTipoGeneral());
         QCOMPARE(lista.valor[0].nombre, QStringLiteral("Aula de estudio"));
+        QCOMPARE(lista.valor[1].nombre, QStringLiteral("Cancha"));
+        QCOMPARE(lista.valor[2].nombre, QStringLiteral("Laboratorio"));
     }
 
     void listarTiposAula_ordenadoPorNombre()
     {
         QVERIFY(m_servicio->crearTipoAula(QStringLiteral("Taller")).ok);
-        QVERIFY(m_servicio->crearTipoAula(QStringLiteral("Laboratorio")).ok);
+        QVERIFY(m_servicio->crearTipoAula(QStringLiteral("Zona")).ok);
 
         const auto lista = m_servicio->listarTiposAula();
 
         QVERIFY(lista.ok);
-        QCOMPARE(lista.valor.size(), 3);
+        QCOMPARE(lista.valor.size(), 5);
         QCOMPARE(lista.valor[0].nombre, QStringLiteral("Aula de estudio"));
-        QCOMPARE(lista.valor[1].nombre, QStringLiteral("Laboratorio"));
-        QCOMPARE(lista.valor[2].nombre, QStringLiteral("Taller"));
+        QCOMPARE(lista.valor[1].nombre, QStringLiteral("Cancha"));
+        QCOMPARE(lista.valor[2].nombre, QStringLiteral("Laboratorio"));
+        QCOMPARE(lista.valor[3].nombre, QStringLiteral("Taller"));
+        QCOMPARE(lista.valor[4].nombre, QStringLiteral("Zona"));
     }
 
     void obtenerTipoAula_exitoso()
     {
-        const auto creado = m_servicio->crearTipoAula(QStringLiteral("Laboratorio"));
+        const auto creado = m_servicio->crearTipoAula(QStringLiteral("Taller"));
         QVERIFY(creado.ok);
 
         const auto obtenido = m_servicio->obtenerTipoAula(creado.valor.id);
 
         QVERIFY(obtenido.ok);
         QCOMPARE(obtenido.valor.id, creado.valor.id);
-        QCOMPARE(obtenido.valor.nombre, QStringLiteral("Laboratorio"));
+        QCOMPARE(obtenido.valor.nombre, QStringLiteral("Taller"));
     }
 
     void obtenerTipoAula_inexistente_falla()
@@ -214,56 +218,56 @@ private slots:
 
     void renombrarTipoAula_exitoso()
     {
-        const auto creado = m_servicio->crearTipoAula(QStringLiteral("Laboratorio"));
+        const auto creado = m_servicio->crearTipoAula(QStringLiteral("Taller"));
         QVERIFY(creado.ok);
 
         const auto renombrado = m_servicio->renombrarTipoAula(
-            creado.valor.id, QStringLiteral("  Laboratorio de Física  "));
+            creado.valor.id, QStringLiteral("  Taller de Física  "));
 
         QVERIFY(renombrado.ok);
         QCOMPARE(renombrado.valor.id, creado.valor.id);
-        QCOMPARE(renombrado.valor.nombre, QStringLiteral("Laboratorio de Física"));
-        QCOMPARE(claveGuardada(creado.valor.id), QStringLiteral("laboratorio de física"));
-        QCOMPARE(contarTipos(), 2);
+        QCOMPARE(renombrado.valor.nombre, QStringLiteral("Taller de Física"));
+        QCOMPARE(claveGuardada(creado.valor.id), QStringLiteral("taller de física"));
+        QCOMPARE(contarTipos(), 4);
     }
 
     void renombrarTipoAula_soloMayusculas_noDuplica()
     {
-        const auto creado = m_servicio->crearTipoAula(QStringLiteral("Laboratorio"));
+        const auto creado = m_servicio->crearTipoAula(QStringLiteral("Taller"));
         QVERIFY(creado.ok);
 
         const auto renombrado = m_servicio->renombrarTipoAula(
-            creado.valor.id, QStringLiteral("LABORATORIO"));
+            creado.valor.id, QStringLiteral("TALLER"));
 
         QVERIFY(renombrado.ok);
         QCOMPARE(renombrado.valor.id, creado.valor.id);
-        QCOMPARE(renombrado.valor.nombre, QStringLiteral("LABORATORIO"));
-        QCOMPARE(claveGuardada(creado.valor.id), QStringLiteral("laboratorio"));
-        QCOMPARE(contarTipos(), 2);
+        QCOMPARE(renombrado.valor.nombre, QStringLiteral("TALLER"));
+        QCOMPARE(claveGuardada(creado.valor.id), QStringLiteral("taller"));
+        QCOMPARE(contarTipos(), 4);
     }
 
     void renombrarTipoAula_aOtraClaveExistente_falla()
     {
-        const auto laboratorio = m_servicio->crearTipoAula(QStringLiteral("Laboratorio"));
-        QVERIFY(laboratorio.ok);
+        const auto taller = m_servicio->crearTipoAula(QStringLiteral("Taller"));
+        QVERIFY(taller.ok);
         QVERIFY(m_servicio->crearTipoAula(QStringLiteral("Física")).ok);
 
         const auto renombrado = m_servicio->renombrarTipoAula(
-            laboratorio.valor.id, QStringLiteral("FÍSICA"));
+            taller.valor.id, QStringLiteral("FÍSICA"));
 
         QVERIFY(!renombrado.ok);
         QVERIFY(renombrado.mensajeError.contains(QStringLiteral("Ya existe")));
 
         // No se tocó nada: el nombre original sigue publicado.
-        const auto original = m_servicio->obtenerTipoAula(laboratorio.valor.id);
+        const auto original = m_servicio->obtenerTipoAula(taller.valor.id);
         QVERIFY(original.ok);
-        QCOMPARE(original.valor.nombre, QStringLiteral("Laboratorio"));
-        QCOMPARE(contarTipos(), 3);
+        QCOMPARE(original.valor.nombre, QStringLiteral("Taller"));
+        QCOMPARE(contarTipos(), 5);
     }
 
     void renombrarTipoAula_nombreVacio_falla()
     {
-        const auto creado = m_servicio->crearTipoAula(QStringLiteral("Laboratorio"));
+        const auto creado = m_servicio->crearTipoAula(QStringLiteral("Taller"));
         QVERIFY(creado.ok);
 
         const auto renombrado = m_servicio->renombrarTipoAula(creado.valor.id,
@@ -271,7 +275,7 @@ private slots:
 
         QVERIFY(!renombrado.ok);
         QVERIFY(renombrado.mensajeError.contains(QStringLiteral("no puede estar vacío")));
-        QCOMPARE(contarTipos(), 2);
+        QCOMPARE(contarTipos(), 4);
     }
 
     void renombrarTipoAula_inexistente_falla()
@@ -292,7 +296,7 @@ private slots:
     {
         // El general no se puede renombrar (T6): la propagación se prueba con un
         // tipo especializado.
-        const auto tipo = m_servicio->crearTipoAula(QStringLiteral("Laboratorio"));
+        const auto tipo = m_servicio->crearTipoAula(QStringLiteral("Taller"));
         QVERIFY(tipo.ok);
 
         ServicioAula aulas(m_dbManager->database());
@@ -308,12 +312,12 @@ private slots:
         QVERIFY(materia.ok);
 
         QVERIFY(m_servicio->renombrarTipoAula(tipo.valor.id,
-                                              QStringLiteral("Laboratorio de Física")).ok);
+                                              QStringLiteral("Taller de Física")).ok);
 
         const auto aulaDespues = aulas.obtenerAula(aula.valor.id);
         QVERIFY(aulaDespues.ok);
         QCOMPARE(aulaDespues.valor.idTipoAula, tipo.valor.id);
-        QCOMPARE(aulaDespues.valor.tipoAula, QStringLiteral("Laboratorio de Física"));
+        QCOMPARE(aulaDespues.valor.tipoAula, QStringLiteral("Taller de Física"));
         // Los datos propios del aula no se reescriben.
         QCOMPARE(aulaDespues.valor.nombre, QStringLiteral("Aula 101"));
         QCOMPARE(aulaDespues.valor.capacidad, 30);
@@ -323,7 +327,7 @@ private slots:
         const auto materiaDespues = materias.obtenerMateria(materia.valor.id);
         QVERIFY(materiaDespues.ok);
         QCOMPARE(materiaDespues.valor.idTipoAula, tipo.valor.id);
-        QCOMPARE(materiaDespues.valor.tipoAula, QStringLiteral("Laboratorio de Física"));
+        QCOMPARE(materiaDespues.valor.tipoAula, QStringLiteral("Taller de Física"));
         QCOMPARE(materiaDespues.valor.nombre, QStringLiteral("Matemática"));
         QCOMPARE(materiaDespues.valor.requisitos, QStringLiteral("Álgebra"));
 
@@ -343,12 +347,12 @@ private slots:
         QVERIFY(eliminado.ok);
         QVERIFY(eliminado.valor);
         QVERIFY(!m_servicio->obtenerTipoAula(creado.valor.id).ok);
-        QCOMPARE(contarTipos(), 1);
+        QCOMPARE(contarTipos(), 3);
     }
 
     void eliminarTipoAula_enUsoPorAula_falla()
     {
-        const auto creado = m_servicio->crearTipoAula(QStringLiteral("Laboratorio"));
+        const auto creado = m_servicio->crearTipoAula(QStringLiteral("Taller"));
         QVERIFY(creado.ok);
 
         ServicioAula aulas(m_dbManager->database());
@@ -360,12 +364,12 @@ private slots:
         QVERIFY(!eliminado.ok);
         QVERIFY(eliminado.mensajeError.contains(QStringLiteral("en uso")));
         QVERIFY(eliminado.mensajeError.contains(QStringLiteral("Aula 101")));
-        QCOMPARE(contarTipos(), 2);
+        QCOMPARE(contarTipos(), 4);
     }
 
     void eliminarTipoAula_enUsoPorMateria_falla()
     {
-        const auto creado = m_servicio->crearTipoAula(QStringLiteral("Laboratorio"));
+        const auto creado = m_servicio->crearTipoAula(QStringLiteral("Taller"));
         QVERIFY(creado.ok);
 
         ServicioMaterias materias(m_dbManager->database());
@@ -376,12 +380,12 @@ private slots:
         QVERIFY(!eliminado.ok);
         QVERIFY(eliminado.mensajeError.contains(QStringLiteral("en uso")));
         QVERIFY(eliminado.mensajeError.contains(QStringLiteral("Física")));
-        QCOMPARE(contarTipos(), 2);
+        QCOMPARE(contarTipos(), 4);
     }
 
     void eliminarTipoAula_especializadoEnUso_sigueListandoDependientes()
     {
-        const auto creado = m_servicio->crearTipoAula(QStringLiteral("Laboratorio"));
+        const auto creado = m_servicio->crearTipoAula(QStringLiteral("Taller"));
         QVERIFY(creado.ok);
 
         ServicioAula aulas(m_dbManager->database());
@@ -398,7 +402,7 @@ private slots:
         QVERIFY(eliminado.mensajeError.contains(QStringLiteral("Aula 101")));
         QVERIFY(eliminado.mensajeError.contains(QStringLiteral("materias")));
         QVERIFY(eliminado.mensajeError.contains(QStringLiteral("Matemática")));
-        QCOMPARE(contarTipos(), 2);
+        QCOMPARE(contarTipos(), 4);
     }
 
     // ─── tipo general: protección del servicio (015 T6) ─────────────────────
@@ -413,7 +417,7 @@ private slots:
         QVERIFY(!libre.ok);
         QVERIFY(libre.mensajeError.contains(QStringLiteral("general")));
         QVERIFY(!libre.mensajeError.contains(QStringLiteral("en uso")));
-        QCOMPARE(contarTipos(), 1);
+        QCOMPARE(contarTipos(), 3);
 
         // Con dependientes: la prioridad se mantiene y no aparece la lista.
         ServicioAula aulas(m_dbManager->database());
@@ -429,7 +433,7 @@ private slots:
         QVERIFY(!enUso.mensajeError.contains(QStringLiteral("en uso")));
         QVERIFY(!enUso.mensajeError.contains(QStringLiteral("Aula 101")));
         QVERIFY(!enUso.mensajeError.contains(QStringLiteral("Matemática")));
-        QCOMPARE(contarTipos(), 1);
+        QCOMPARE(contarTipos(), 3);
     }
 
     void renombrarTipoAula_general_fallaAunqueElNombreSeaElMismo()
@@ -477,7 +481,7 @@ private slots:
         QVERIFY(aulas.eliminarAula(aula.valor.id));
 
         QVERIFY(m_servicio->eliminarTipoAula(creado.valor.id).ok);
-        QCOMPARE(contarTipos(), 1);
+        QCOMPARE(contarTipos(), 3);
     }
 
     void eliminarTipoAula_inexistente_falla()

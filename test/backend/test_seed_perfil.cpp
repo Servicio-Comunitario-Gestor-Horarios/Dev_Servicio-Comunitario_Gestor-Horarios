@@ -354,11 +354,9 @@ private slots:
         QCOMPARE(perfil.planes[0].cargas.size(), 45);
         QCOMPARE(perfil.planes[1].cargas.size(), 50);
 
-        // Tipos de aula (RF-3, RF-5): los 2 declarados (laboratorio y cancha) más el
-        // general del esquema; en las aulas solo hay general y cancha.
-        QCOMPARE(perfil.tiposAula.size(), 2);
-        QCOMPARE(perfil.tiposAula.at(0), QStringLiteral("Laboratorio"));
-        QCOMPARE(perfil.tiposAula.at(1), QStringLiteral("Cancha"));
+        // Tipos de aula (RF-3, RF-5): el perfil no declara tipos; los 3 básicos los crea
+        // el esquema. En las aulas solo hay general y cancha.
+        QCOMPARE(perfil.tiposAula.size(), 0);
         QCOMPARE(tiposDeAulasDe(perfil).size(), 2);
         QVERIFY(tiposDeAulasDe(perfil).contains(QStringLiteral("Aula de estudio")));
         QVERIFY(tiposDeAulasDe(perfil).contains(QStringLiteral("Cancha")));
@@ -1085,19 +1083,17 @@ private slots:
             QVERIFY2(error.contains(QStringLiteral("uso general")), qPrintable(error));
         }
 
-        // Una materia que exige un tipo sin aulas no es alcanzable con el conjunto real: la
-        // única exigencia especial es la cancha y el perfil la siembra. Se cubren los rechazos
-        // del catálogo de tipos: vacío y duplicado.
+        // Los tipos básicos los aporta el esquema, así que el perfil puede no declarar
+        // ninguno; el catálogo adicional se valida sin duplicados.
         {
             Perfil perfil = perfilPorDefecto();
             perfil.tiposAula.clear();
             QString error;
-            QVERIFY(!validarPerfil(perfil, &error));
-            QVERIFY2(error.contains(QStringLiteral("tipos de aula")), qPrintable(error));
+            QVERIFY2(validarPerfil(perfil, &error), qPrintable(error));
         }
         {
             Perfil perfil = perfilPorDefecto();
-            perfil.tiposAula.append(QStringLiteral("Cancha"));
+            perfil.tiposAula = {QStringLiteral("Taller"), QStringLiteral("Taller")};
             QString error;
             QVERIFY(!validarPerfil(perfil, &error));
             QVERIFY2(error.contains(QStringLiteral("duplicado en el catálogo")), qPrintable(error));

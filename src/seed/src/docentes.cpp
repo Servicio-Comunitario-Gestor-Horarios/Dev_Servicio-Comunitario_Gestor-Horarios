@@ -221,7 +221,7 @@ Recuentos recuentosEsperados(const Perfil& perfil) {
     for (const TurnoDef& turno : perfil.turnos) {
         r.eventos += turno.eventos.size();
     }
-    r.tiposAula    = perfil.tiposAula.size() + 1; // + el tipo general que garantiza el esquema
+    r.tiposAula    = perfil.tiposAula.size() + 3; // + los 3 tipos básicos que garantiza el esquema
     r.aulas        = perfil.aulas.size();
     r.materias     = perfil.materias.size();
     r.planes       = perfil.planes.size();

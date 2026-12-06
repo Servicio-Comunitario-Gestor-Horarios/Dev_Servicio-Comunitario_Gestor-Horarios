@@ -7,6 +7,7 @@
 #include <QString>
 
 #include "common/tipo_general.hpp"
+#include "common/tipos_aula_base.hpp"
 
 namespace
 {
@@ -51,21 +52,33 @@ namespace
             "CREATE UNIQUE INDEX IF NOT EXISTS TiposAula_clave ON TiposAula(clave)"
         )) return false;
 
-        // El tipo general del centro forma parte de la creación de la base (015 RF-1):
-        // o queda con la estructura, o la transacción se revierte entera. Es idempotente
-        // (`OR IGNORE` con el índice único) y el nombre y la clave salen de la definición
-        // única (015 RF-2).
+        // Los tipos básicos del centro forman parte de la creación de la base: o quedan
+        // con la estructura, o la transacción se revierte entera. Es idempotente
+        // (`OR IGNORE` con el índice único) y el nombre y la clave salen de su definición
+        // única (el general, 015 RF-2; laboratorio y cancha, `tipos_aula_base`).
         {
-            QSqlQuery altaTipoGeneral(db);
-            altaTipoGeneral.prepare(QStringLiteral(
-                "INSERT OR IGNORE INTO TiposAula (nombre, clave) VALUES (:nombre, :clave)"));
-            altaTipoGeneral.bindValue(QStringLiteral(":nombre"), tipo_general::nombre());
-            altaTipoGeneral.bindValue(QStringLiteral(":clave"), tipo_general::clave());
-            if (!altaTipoGeneral.exec())
+            const struct {
+                QString nombre;
+                QString clave;
+            } kTiposBase[] = {
+                {tipo_general::nombre(), tipo_general::clave()},
+                {tipos_aula_base::laboratorio(), tipos_aula_base::claveLaboratorio()},
+                {tipos_aula_base::cancha(), tipos_aula_base::claveCancha()},
+            };
+
+            for (const auto& tipo : kTiposBase)
             {
-                qCritical() << "Error al insertar el tipo general de aula:"
-                            << altaTipoGeneral.lastError().text();
-                return false;
+                QSqlQuery alta(db);
+                alta.prepare(QStringLiteral(
+                    "INSERT OR IGNORE INTO TiposAula (nombre, clave) VALUES (:nombre, :clave)"));
+                alta.bindValue(QStringLiteral(":nombre"), tipo.nombre);
+                alta.bindValue(QStringLiteral(":clave"), tipo.clave);
+                if (!alta.exec())
+                {
+                    qCritical() << "Error al insertar un tipo básico de aula:"
+                                << alta.lastError().text();
+                    return false;
+                }
             }
         }
 

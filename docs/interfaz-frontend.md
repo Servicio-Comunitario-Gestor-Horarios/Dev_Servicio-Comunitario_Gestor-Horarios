@@ -107,7 +107,7 @@ puede descartarse y crearse de nuevo (con respaldo obligatorio).
 
 ```cpp
 namespace VersionEsquema {
-constexpr int VERSION_ESQUEMA_ACTUAL = 7;   // v7: eventos con posición 0 (antes de la primera franja)
+constexpr int VERSION_ESQUEMA_ACTUAL = 8;   // v8: los 3 tipos básicos de aula se crean con la base
 enum class EstadoApertura { Crear, Abrir, FalloEsquema };
 EstadoApertura decidirApertura(bool existe, int versionArchivo, int versionEsperada); // pura
 int  leerVersionEsquema(QSqlDatabase& db);          // -1 si no es legible

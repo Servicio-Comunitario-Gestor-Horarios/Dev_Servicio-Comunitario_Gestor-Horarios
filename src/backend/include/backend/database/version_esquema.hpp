@@ -12,6 +12,8 @@ namespace VersionEsquema
 {
     /// Versión de esquema que espera esta compilación de la aplicación (marca única).
     ///
+    /// v8: los tres tipos básicos de aula (general, laboratorio y cancha) se crean
+    /// con la base, no con el seed, para que estén siempre disponibles.
     /// v7: los eventos admiten la posición 0 («antes de la primera franja», acto
     /// cívico de entrada); el `CHECK` de `Eventos.despues_de_slot` pasa a `>= 0`.
     /// v6: el tipo general de aula existe en toda base nueva y está protegido (015: fila,
@@ -24,7 +26,7 @@ namespace VersionEsquema
     /// v3: catálogo de tipos de aula con clave normalizada, referencia de tipo
     /// obligatoria en aulas y materias, y eventos del turno con identidad y orden
     /// (se retira el registro de recesos).
-    constexpr int VERSION_ESQUEMA_ACTUAL = 7;
+    constexpr int VERSION_ESQUEMA_ACTUAL = 8;
 
     /// Resultado de decidir qué hacer al abrir una base de datos.
     enum class EstadoApertura

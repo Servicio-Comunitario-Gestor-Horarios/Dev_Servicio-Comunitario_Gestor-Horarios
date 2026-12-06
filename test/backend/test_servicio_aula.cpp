@@ -235,7 +235,7 @@ private slots:
         auto creada = m_servicio->crearAula("Aula 101", 30, "", "", m_idTipoAula);
         QVERIFY(creada.ok);
 
-        const auto otro = m_tipos->crearTipoAula(QStringLiteral("Laboratorio"));
+        const auto otro = m_tipos->crearTipoAula(QStringLiteral("Taller"));
         QVERIFY(otro.ok);
 
         auto actualizada = m_servicio->actualizarAula(creada.valor.id, "Aula 101", 30, "", "",
@@ -243,7 +243,7 @@ private slots:
 
         QVERIFY(actualizada.ok);
         QCOMPARE(actualizada.valor.idTipoAula, otro.valor.id);
-        QCOMPARE(actualizada.valor.tipoAula, QString("Laboratorio"));
+        QCOMPARE(actualizada.valor.tipoAula, QString("Taller"));
     }
 
     void actualizarAula_inexistente_falla() {

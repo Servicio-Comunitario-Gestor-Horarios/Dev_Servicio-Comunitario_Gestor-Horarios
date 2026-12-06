@@ -215,7 +215,7 @@ private slots:
         auto creada = m_servicio->crearMateria("Física", QString(), m_idTipoAula);
         QVERIFY(creada.ok);
 
-        const auto otro = m_tipos->crearTipoAula(QStringLiteral("Laboratorio"));
+        const auto otro = m_tipos->crearTipoAula(QStringLiteral("Taller"));
         QVERIFY(otro.ok);
 
         auto actualizada = m_servicio->actualizarMateria(creada.valor.id, "Física", QString(),
@@ -223,7 +223,7 @@ private slots:
 
         QVERIFY(actualizada.ok);
         QCOMPARE(actualizada.valor.idTipoAula, otro.valor.id);
-        QCOMPARE(actualizada.valor.tipoAula, QString("Laboratorio"));
+        QCOMPARE(actualizada.valor.tipoAula, QString("Taller"));
     }
 
     void actualizarMateria_inexistente_falla() {

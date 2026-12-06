@@ -620,8 +620,8 @@ private slots:
         QVERIFY(!resultado.ok());
         QVERIFY(!resultado.detalle.isEmpty());
 
-        // Nada a medias (RF-1): la base nueva queda sin datos de dominio. La única fila que
-        // sobrevive es el tipo general que deja la creación del esquema (015 RF-1).
+        // Nada a medias (RF-1): la base nueva queda sin datos de dominio. Las únicas filas
+        // que sobreviven son los tres tipos básicos que deja la creación del esquema.
         QSqlDatabase db = abrirInspeccion(ruta, m_contador);
         QVERIFY(db.isOpen());
         const char* const kTablas[] = {
@@ -631,7 +631,7 @@ private slots:
         };
         for (const char* tabla : kTablas) {
             const QString nombre = QString::fromLatin1(tabla);
-            const int esperado = nombre == QStringLiteral("TiposAula") ? 1 : 0;
+            const int esperado = nombre == QStringLiteral("TiposAula") ? 3 : 0;
             QCOMPARE(contar(db, nombre), esperado);
         }
         // La fila de configuración la deja la creación del esquema (fuera de la transacción)

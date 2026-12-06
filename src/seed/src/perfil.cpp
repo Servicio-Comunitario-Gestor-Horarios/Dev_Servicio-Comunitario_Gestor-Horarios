@@ -252,10 +252,9 @@ const Perfil& perfilPorDefecto() {
     static const Perfil perfil = [] {
         Perfil p;
 
-        // Catálogo declarado de tipos de aula (RF-3, RF-5): los tres básicos del centro.
-        // El general lo garantiza la creación de la base; aquí se declaran los otros dos
-        // con sus literales únicos para que el seed los cree siempre.
-        p.tiposAula = {tipos_aula_base::laboratorio(), tipos_aula_base::cancha()};
+        // Tipos de aula (RF-3, RF-5): los tres básicos (general, laboratorio y cancha) los
+        // crea la propia base al abrirse; el perfil no los declara. `tiposAula` queda para
+        // tipos adicionales propios del centro, si alguna vez se añaden.
 
         // Duración de la hora académica (RF-7): 40 min, valor que el sembrador escribe en la
         // configuración global.
@@ -776,13 +775,10 @@ bool validarPerfil(const Perfil& perfil, QString* error) {
         }
     }
 
-    // 5. Tipos de aula (RF-3, RF-5): catálogo declarado no vacío y sin duplicados, cada aula
-    //    con un tipo del catálogo declarado o el general del esquema y cada materia con un
-    //    tipo requerido del que haya al menos un aula sembrada.
+    // 5. Tipos de aula (RF-3, RF-5): los tipos adicionales no se repiten, cada aula usa un
+    //    tipo básico del esquema o uno declarado y cada materia exige un tipo del que haya
+    //    al menos un aula sembrada.
     {
-        if (perfil.tiposAula.isEmpty()) {
-            return falla(QStringLiteral("El perfil no declara tipos de aula."));
-        }
         QSet<QString> catalogo;
         for (const QString& tipo : perfil.tiposAula) {
             const QString nombre = tipo.trimmed();
@@ -797,9 +793,11 @@ bool validarPerfil(const Perfil& perfil, QString* error) {
             catalogo.insert(nombre);
         }
 
-        // El general lo aporta la creación de la base, no el perfil: sus aulas pueden
-        // referenciarlo aunque no figure en el catálogo declarado.
+        // Los tres tipos básicos los aporta la creación de la base, no el perfil: sus
+        // aulas pueden referenciarlos aunque no figuren en el catálogo declarado.
         catalogo.insert(tipo_general::nombre());
+        catalogo.insert(tipos_aula_base::laboratorio());
+        catalogo.insert(tipos_aula_base::cancha());
 
         QSet<QString> tiposDeAulas;
         for (const AulaDef& aula : perfil.aulas) {
