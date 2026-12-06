@@ -149,7 +149,7 @@ private slots:
         bool tituloValido = false;
         bool okHabilitado = false;
 
-        QTimer::singleShot(0, [&]() {
+        QTimer::singleShot(75, [&]() {
             auto* turno =
                 qobject_cast<QDialog*>(QApplication::activeModalWidget());
             if (!turno)
