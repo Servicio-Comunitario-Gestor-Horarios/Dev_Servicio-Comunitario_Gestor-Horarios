@@ -51,7 +51,7 @@ bool ServicioPlanesEstudio::validarMaterias(const QVector<PlanMateriaDTO>& mater
         return false;
     }
 
-    QSet<int> idsVistos;
+    QSet<QString> clavesVistas;
     QMap<int, int> horasPorCurso;
 
     for (const PlanMateriaDTO& materia : materias) {
@@ -60,16 +60,19 @@ bool ServicioPlanesEstudio::validarMaterias(const QVector<PlanMateriaDTO>& mater
             return false;
         }
 
-        if (idsVistos.contains(materia.idMateria)) {
-            error = "No se puede repetir la misma materia en el plan.";
-            return false;
-        }
-        idsVistos.insert(materia.idMateria);
-
         if (materia.curso < 1 || materia.curso > 6) {
             error = "El año de cada materia debe estar entre 1 y 6.";
             return false;
         }
+
+        const QString clave = QStringLiteral("%1|%2")
+                                  .arg(materia.idMateria)
+                                  .arg(materia.curso);
+        if (clavesVistas.contains(clave)) {
+            error = "No se puede repetir la misma materia en el mismo año del plan.";
+            return false;
+        }
+        clavesVistas.insert(clave);
 
         if (materia.horas <= 0) {
             error = "Las horas semanales de cada materia deben ser mayores a 0.";
@@ -88,6 +91,18 @@ bool ServicioPlanesEstudio::validarMaterias(const QVector<PlanMateriaDTO>& mater
                         .arg(materia.curso)
                         .arg(MAX_HORAS_SEMANALES_POR_ANIO);
             return false;
+        }
+    }
+
+    // Sin huecos: si el año más alto es H, todos los años 1..H deben tener materia.
+    if (!horasPorCurso.isEmpty()) {
+        const int maxCurso = horasPorCurso.lastKey();
+        for (int curso = 1; curso <= maxCurso; ++curso) {
+            if (!horasPorCurso.contains(curso) || horasPorCurso.value(curso) <= 0) {
+                error = QString("El plan no puede tener años sin materias: falta %1.º.")
+                            .arg(curso);
+                return false;
+            }
         }
     }
 

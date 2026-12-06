@@ -196,44 +196,36 @@ private slots:
         QVERIFY(materias.isEmpty());
     }
 
-    // Los planes nuevos de la interfaz guardan una única lista de materias en
-    // el año 1; la composición debe replicarlas en los años 1–5 (Issue #97).
-    void obtenerMateriasConCarga_planGlobal_replicaCincoAnios() {
+    void obtenerMateriasConCarga_planPorAnios_noReplica() {
         QVector<PlanMateriaDTO> materias;
         materias.append(PlanMateriaDTO{m_mateId, 1, 4});
-        materias.append(PlanMateriaDTO{m_fisicaId, 1, 3});
+        materias.append(PlanMateriaDTO{m_fisicaId, 2, 3});
 
         const auto creado = m_servicioPlanes->crearPlanCompleto(
-            "9001", "Plan Global", "Lista única", materias);
-        QVERIFY(creado.ok);
+            "9001", "Plan por años", "Sin replicación", materias);
+        QVERIFY2(creado.ok, qPrintable(creado.mensajeError));
 
         const auto resultado = m_servicioComposicion->obtenerMateriasConCarga("9001");
-        QCOMPARE(resultado.size(), 10);
-
-        int porAnio[6] = {0, 0, 0, 0, 0, 0};
-        for (const MateriaEnPlan& item : resultado) {
-            QVERIFY(item.curso >= 1 && item.curso <= 5);
-            ++porAnio[item.curso];
-            QVERIFY(item.materia.nombre == "Matemática"
-                    || item.materia.nombre == "Física");
-        }
-        for (int anio = 1; anio <= 5; ++anio) {
-            QCOMPARE(porAnio[anio], 2);
-        }
+        QCOMPARE(resultado.size(), 2);
+        QCOMPARE(resultado[0].curso, 1);
+        QCOMPARE(resultado[1].curso, 2);
     }
 
-    void componerPlanCompleto_planGlobal_expandeMaterias() {
+    void componerPlanCompleto_mismaMateriaVariosAnios() {
         QVector<PlanMateriaDTO> materias;
-        materias.append(PlanMateriaDTO{m_quimicaId, 1, 2});
+        for (int anio = 1; anio <= 5; ++anio)
+            materias.append(PlanMateriaDTO{m_quimicaId, anio, anio + 1});
 
         QVERIFY(m_servicioPlanes->crearPlanCompleto(
-            "9002", "Plan Global Simple", QString(), materias).ok);
+            "9002", "Plan Química", QString(), materias).ok);
 
         const auto resultado = m_servicioComposicion->componerPlanCompleto("9002");
         QVERIFY(resultado.ok);
         QCOMPARE(resultado.valor.materias.size(), 5);
-        QCOMPARE(resultado.valor.materias[0].curso, 1);
-        QCOMPARE(resultado.valor.materias[4].curso, 5);
+        for (int i = 0; i < resultado.valor.materias.size(); ++i) {
+            QCOMPARE(resultado.valor.materias[i].curso, i + 1);
+            QCOMPARE(resultado.valor.materias[i].horas, i + 2);
+        }
     }
 
 private:

@@ -170,9 +170,9 @@ private:
 
 private slots:
 
-    void versionActual_esNueve()
+    void versionActual_esDiez()
     {
-        QCOMPARE(VersionEsquema::VERSION_ESQUEMA_ACTUAL, 9);
+        QCOMPARE(VersionEsquema::VERSION_ESQUEMA_ACTUAL, 10);
     }
 
     // ─── decidirApertura ────────────────────────────────────────────────────
@@ -306,6 +306,66 @@ private slots:
         QVERIFY(!asignacion.next());
 
         QVERIFY(tablaExiste(db, QStringLiteral("Profesor_Materia_Suplente")));
+        cerrarBase(db);
+    }
+
+    void migrarV9aV10_expandeGlobalesYCopiaPlanesPorAnio()
+    {
+        QSqlDatabase db = abrirBaseEnMemoria();
+        QVERIFY(VersionEsquema::crearEsquema(db));
+
+        QSqlQuery datos(db);
+        QVERIFY(datos.exec(QStringLiteral(
+            "INSERT INTO Materias (nombre, id_tipo_aula) "
+            "SELECT 'Matemática', id FROM TiposAula WHERE clave = 'aula de estudio'")));
+        QVERIFY(datos.exec(QStringLiteral(
+            "INSERT INTO Materias (nombre, id_tipo_aula) "
+            "SELECT 'Física', id FROM TiposAula WHERE clave = 'aula de estudio'")));
+        QVERIFY(datos.exec(QStringLiteral(
+            "INSERT INTO PlanEstudio (codigo, nombre) VALUES ('GLOBAL', 'Global')")));
+        QVERIFY(datos.exec(QStringLiteral(
+            "INSERT INTO PlanEstudio (codigo, nombre) VALUES ('ANUAL', 'Anual')")));
+
+        // Reconstruye la forma v9: PK sin curso.
+        QVERIFY(datos.exec(QStringLiteral("DROP TABLE PlanEstudio_Materia")));
+        QVERIFY(datos.exec(QStringLiteral(
+            "CREATE TABLE PlanEstudio_Materia ("
+            "codigo_PlanEstudio TEXT NOT NULL REFERENCES PlanEstudio(codigo),"
+            "id_Materia INTEGER NOT NULL REFERENCES Materias(id),"
+            "curso INTEGER NOT NULL CHECK(curso > 0),"
+            "horas INTEGER NOT NULL CHECK(horas > 0),"
+            "fecha_creacion TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+            "fecha_modificacion TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+            "PRIMARY KEY (codigo_PlanEstudio, id_Materia))")));
+
+        QVERIFY(datos.exec(QStringLiteral(
+            "INSERT INTO PlanEstudio_Materia "
+            "(codigo_PlanEstudio, id_Materia, curso, horas) VALUES "
+            "('GLOBAL', 1, 1, 4), ('GLOBAL', 2, 1, 2), "
+            "('ANUAL', 1, 1, 3), ('ANUAL', 2, 2, 5)")));
+        QVERIFY(VersionEsquema::fijarVersionEsquema(db, 9));
+
+        QVERIFY(VersionEsquema::migrarEsquema(db, 9));
+        QCOMPARE(VersionEsquema::leerVersionEsquema(db),
+                 VersionEsquema::VERSION_ESQUEMA_ACTUAL);
+
+        QSqlQuery cuenta(db);
+        QVERIFY(cuenta.exec(QStringLiteral(
+            "SELECT COUNT(*) FROM PlanEstudio_Materia WHERE codigo_PlanEstudio = 'GLOBAL'")));
+        QVERIFY(cuenta.next());
+        QCOMPARE(cuenta.value(0).toInt(), 10);
+
+        QVERIFY(cuenta.exec(QStringLiteral(
+            "SELECT COUNT(*) FROM PlanEstudio_Materia WHERE codigo_PlanEstudio = 'ANUAL'")));
+        QVERIFY(cuenta.next());
+        QCOMPARE(cuenta.value(0).toInt(), 2);
+
+        QVERIFY(cuenta.exec(QStringLiteral(
+            "SELECT horas FROM PlanEstudio_Materia "
+            "WHERE codigo_PlanEstudio = 'GLOBAL' AND id_Materia = 1 AND curso = 5")));
+        QVERIFY(cuenta.next());
+        QCOMPARE(cuenta.value(0).toInt(), 4);
+
         cerrarBase(db);
     }
 
@@ -1079,7 +1139,7 @@ private slots:
         // Cambiar el DDL sin subir la versión vuelve a romper las bases de los
         // usuarios: la marca ya no las distingue y solo el catálogo las rechaza.
         // Las entradas 2–5 son históricas: se calcularon con el resumen de solo tablas.
-        // Este test solo compara la entrada de VERSION_ESQUEMA_ACTUAL (v9), calculada con
+        // Este test solo compara la entrada de VERSION_ESQUEMA_ACTUAL (v10), calculada con
         // tablas, índices y disparadores.
         static const struct { int version; const char* huella; } HUELLAS_CONOCIDAS[] = {
             { 2, "b7684333c36458b0529308f9130e2a3b105c4cd4086b5f0e470a26ca917eb882" },
@@ -1095,6 +1155,8 @@ private slots:
             { 8, "73234f800ffe03c0dbc065fd551da4f8e9d1f962d5983874366ebf3493307322" },
             // v9: la asignación docente-materia incluye el ámbito de plan.
             { 9, "e31538854202d03e87d9958d356396f25596d4550aa84f545b90499b1b45b93c" },
+            // v10: la carga plan-materia se identifica también por año.
+            { 10, "1fa8851177247e0ceb2f8229e9ae6b5e182076dc09fe6eda10373502cfd15f73" },
         };
 
         QSqlDatabase db = abrirBaseEnMemoria();

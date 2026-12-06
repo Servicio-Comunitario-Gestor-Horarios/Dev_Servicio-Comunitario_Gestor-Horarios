@@ -69,6 +69,12 @@ namespace
         QStringLiteral("codigo_PlanEstudio")
     };
 
+    /// Columnas de la carga plan-materia (con año).
+    const QStringList COLUMNAS_PLAN_MATERIA = {
+        QStringLiteral("codigo_PlanEstudio"), QStringLiteral("id_Materia"),
+        QStringLiteral("curso"), QStringLiteral("horas")
+    };
+
     /// Columnas que debe tener la tabla `Eventos` (identidad y orden propios).
     const QStringList COLUMNAS_EVENTOS = {
         QStringLiteral("id"), QStringLiteral("nombre"), QStringLiteral("turno"),
@@ -107,6 +113,7 @@ namespace
         { "Materias", &COLUMNAS_MATERIAS },
         { "Profesor_Materia", &COLUMNAS_PROFESOR_MATERIA },
         { "Profesor_Materia_Suplente", &COLUMNAS_PROFESOR_MATERIA },
+        { "PlanEstudio_Materia", &COLUMNAS_PLAN_MATERIA },
         { "Eventos", &COLUMNAS_EVENTOS },
         { "TiposAula", &COLUMNAS_TIPOS },
     };
@@ -158,7 +165,7 @@ VersionEsquema::EstadoApertura VersionEsquema::decidirApertura(bool existe,
     if (versionArchivo == versionEsperada)
         return EstadoApertura::Abrir;
 
-    if (versionArchivo == versionMigrable)
+    if (versionArchivo >= versionMigrable && versionArchivo < versionEsperada)
         return EstadoApertura::Migrar;
 
     // Ausente (<=0), anterior no migrable o posterior: esquema no esperado.
@@ -241,7 +248,8 @@ bool VersionEsquema::migrarEsquema(QSqlDatabase& db, int versionOrigen)
         return false;
     }
 
-    if (versionOrigen != VERSION_ESQUEMA_MIGRABLE)
+    if (versionOrigen < VERSION_ESQUEMA_MIGRABLE
+        || versionOrigen >= VERSION_ESQUEMA_ACTUAL)
     {
         qCritical() << "No hay migración desde la versión de esquema" << versionOrigen;
         return false;
@@ -254,14 +262,27 @@ bool VersionEsquema::migrarEsquema(QSqlDatabase& db, int versionOrigen)
         return false;
     }
 
-    const bool migrado = Migracion::migrarV8aV9(db);
+    int version = versionOrigen;
+    bool migrado = true;
+
+    if (version < 9)
+    {
+        migrado = Migracion::migrarV8aV9(db);
+        version = 9;
+    }
+    if (migrado && version < 10)
+    {
+        migrado = Migracion::migrarV9aV10(db);
+        version = 10;
+    }
+
     bool sinViolacionesFk = false;
     if (migrado)
     {
         QSqlQuery check(db);
         if (!check.exec(QStringLiteral("PRAGMA foreign_key_check")) || check.next())
         {
-            qCritical() << "La migración v8→v9 dejó violaciones de clave foránea:"
+            qCritical() << "La migración dejó violaciones de clave foránea:"
                         << check.lastError().text();
         }
         else
@@ -277,7 +298,7 @@ bool VersionEsquema::migrarEsquema(QSqlDatabase& db, int versionOrigen)
     if (!ok)
     {
         db.rollback();
-        qCritical() << "La migración v8→v9 falló y se revirtió: la base conserva su versión "
+        qCritical() << "La migración falló y se revirtió: la base conserva su versión "
                        "y sus datos originales.";
         return false;
     }
@@ -285,7 +306,7 @@ bool VersionEsquema::migrarEsquema(QSqlDatabase& db, int versionOrigen)
     if (!db.commit())
     {
         db.rollback();
-        qCritical() << "No se pudo confirmar la migración v8→v9:" << db.lastError().text();
+        qCritical() << "No se pudo confirmar la migración:" << db.lastError().text();
         return false;
     }
 

@@ -19,4 +19,12 @@ namespace Migracion
     /// actual no cambia. No gestiona transacciones ni `PRAGMA foreign_keys`: eso lo
     /// hace `VersionEsquema::migrarEsquema`/`AperturaBaseDatos`.
     bool migrarV8aV9(QSqlDatabase& db);
+
+    /// Migra el esquema v9 al v10 conservando los datos.
+    ///
+    /// `PlanEstudio_Materia` pasa a PK `(codigo_PlanEstudio, id_Materia, curso)`.
+    /// Los planes antiguos con todas sus filas en `curso = 1` (modo global) se
+    /// expanden a 1.º–5.º con las mismas horas; los planes con varios cursos se
+    /// copian tal cual. No gestiona transacciones ni `PRAGMA foreign_keys`.
+    bool migrarV9aV10(QSqlDatabase& db);
 }

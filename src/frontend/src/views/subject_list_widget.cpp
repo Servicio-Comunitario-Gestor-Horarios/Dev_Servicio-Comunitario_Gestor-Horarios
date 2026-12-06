@@ -189,8 +189,8 @@ void SubjectListWidget::setupUi() {
     planLayout->setContentsMargins(0, 12, 0, 0);
 
     QLabel *planHint = new QLabel(
-        "Los planes nuevos usan una lista global de materias y se aplican a los "
-        "años 1.º a 5.º. Los planes existentes conservan su distribución por año.",
+        "Cada materia declara sus horas por año. 0 significa que no se dicta ese año; "
+        "el plan no puede dejar años sin materias hasta el último año que use.",
         planPage);
     planHint->setObjectName("PlanHint");
     planHint->setWordWrap(true);
@@ -627,21 +627,11 @@ void SubjectListWidget::duplicarPlan(const PlanDTO& plan) {
         return;
     }
 
-    QSet<int> cursos;
-    for (const CargaHorariaDTO& item : carga.valor) {
-        cursos.insert(item.curso);
-    }
-    const bool global = cursos.isEmpty()
-                        || (cursos.size() == 1
-                            && *cursos.constBegin() >= 1
-                            && *cursos.constBegin() <= 5);
-
     gestor::frontend::forms::PlanFormDialog dialogo(m_nucleo, this);
     dialogo.prepararCreacion(sugerirCodigoPlan(),
                              plan.nombre + " (copia)",
                              plan.descripcion,
-                             carga.valor,
-                             global);
+                             carga.valor);
 
     if (dialogo.exec() == QDialog::Accepted) {
         cargarPlanes();

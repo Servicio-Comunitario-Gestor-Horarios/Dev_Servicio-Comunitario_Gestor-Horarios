@@ -85,7 +85,7 @@ Resultado abrir(const QString& ruta, const Opciones& opciones);
 
 Si la base existe con la versión actual, su marca (`PRAGMA user_version`) **y** su catálogo deben
 coincidir con el esquema esperado. Si declara la versión inmediatamente anterior migrable (**v8**),
-se crea un **respaldo obligatorio** y se aplica una migración conservadora (v8→v9) antes de abrir.
+se crea un **respaldo obligatorio** y se aplica una migración conservadora (v8→v9→v10) antes de abrir.
 Cualquier otra versión (anterior no migrable, posterior o ausente) sigue siendo un fallo de esquema
 sin tocar los datos. `detalle` identifica la causa con precisión: si la versión no coincide nombra la
 versión del archivo, la esperada y la migrable; si la versión coincide pero el catálogo no,
@@ -112,7 +112,7 @@ puede descartarse y crearse de nuevo (con respaldo obligatorio).
 
 ```cpp
 namespace VersionEsquema {
-constexpr int VERSION_ESQUEMA_ACTUAL = 9;   // v9: cualificación docente-materia por plan
+constexpr int VERSION_ESQUEMA_ACTUAL = 10;  // v10: carga plan-materia por año
 constexpr int VERSION_ESQUEMA_MIGRABLE = 8; // única versión desde la que se migra
 enum class EstadoApertura { Crear, Abrir, Migrar, FalloEsquema };
 EstadoApertura decidirApertura(bool existe, int versionArchivo, int versionEsperada,
@@ -120,7 +120,7 @@ EstadoApertura decidirApertura(bool existe, int versionArchivo, int versionEsper
 int  leerVersionEsquema(QSqlDatabase& db);          // -1 si no es legible
 bool fijarVersionEsquema(QSqlDatabase& db, int version);
 bool crearEsquema(QSqlDatabase& db);                // catálogo entero en una transacción
-bool migrarEsquema(QSqlDatabase& db, int versionOrigen); // v8→v9 en una transacción
+bool migrarEsquema(QSqlDatabase& db, int versionOrigen); // v8/v9→v10 en una transacción
 bool esquemaEsperado(QSqlDatabase& db, QString* motivo = nullptr); // tablas, objetos, fila y retiradas
 }
 ```
@@ -130,7 +130,9 @@ aplica el catálogo completo (`Migracion::aplicarPaso`) y fija `user_version` en
 si algo falla, revierte. La versión **9** añade el ámbito de plan a la cualificación docente-materia:
 `Profesor_Materia.codigo_PlanEstudio` y la tabla versionada `Profesor_Materia_Suplente`, ambas con
 `codigo_PlanEstudio` (`''` = cualquier plan). La migración v8→v9 reconstruye esas dos tablas y copia
-todas las asignaciones existentes con `''`, por lo que conservan su comportamiento. El catálogo
+todas las asignaciones existentes con `''`, por lo que conservan su comportamiento. La v10 cambia la
+PK de `PlanEstudio_Materia` a `(plan, materia, curso)`, permitiendo horas distintas por año para la
+misma materia; los planes antiguos en modo global se expanden a 1.º–5.º. El catálogo
 esperado incluye, **por nombre**, las tablas y sus columnas, el índice y los dos disparadores,
 **exactamente una** fila del tipo general y la ausencia de las tablas retiradas. Una base v7 o
 anterior **no se migra**: se rechaza al abrir.

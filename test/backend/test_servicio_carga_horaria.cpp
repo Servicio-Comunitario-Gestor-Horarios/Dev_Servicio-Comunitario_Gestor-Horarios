@@ -110,6 +110,18 @@ private slots:
         QVERIFY(r2.mensajeError.contains("ya está asignada"));
     }
 
+    void asignarCarga_mismaMateriaVariosAnios_permiteHorasDistintas() {
+        QVERIFY(m_servicioCarga->asignarCarga("PLAN-TEST", 1, 1, 4).ok);
+        QVERIFY(m_servicioCarga->asignarCarga("PLAN-TEST", 1, 2, 5).ok);
+
+        const auto primero = m_servicioCarga->obtenerCarga(1, "PLAN-TEST", 1);
+        const auto segundo = m_servicioCarga->obtenerCarga(1, "PLAN-TEST", 2);
+        QVERIFY(primero.ok);
+        QVERIFY(segundo.ok);
+        QCOMPARE(primero.valor.horas, 4);
+        QCOMPARE(segundo.valor.horas, 5);
+    }
+
     void asignarCarga_excedeLimite_falla() {
         // Asignar varias materias para exceder el límite de 40 horas
         auto r1 = m_servicioCarga->asignarCarga("PLAN-TEST", 1, 1, 20);
@@ -126,7 +138,7 @@ private slots:
     void obtenerCarga_exitoso() {
         m_servicioCarga->asignarCarga("PLAN-TEST", 1, 2, 5);
 
-        auto obtenida = m_servicioCarga->obtenerCarga(1, "PLAN-TEST");
+        auto obtenida = m_servicioCarga->obtenerCarga(1, "PLAN-TEST", 2);
         QVERIFY(obtenida.ok);
         QCOMPARE(obtenida.valor.idMateria, 1);
         QCOMPARE(obtenida.valor.curso, 2);
@@ -135,7 +147,7 @@ private slots:
     }
 
     void obtenerCarga_inexistente_falla() {
-        auto resultado = m_servicioCarga->obtenerCarga(999, "PLAN-TEST");
+        auto resultado = m_servicioCarga->obtenerCarga(999, "PLAN-TEST", 1);
         QVERIFY(!resultado.ok);
         QVERIFY(resultado.mensajeError.contains("No se encontró"));
     }
@@ -162,7 +174,7 @@ private slots:
     void actualizarCarga_exitoso() {
         m_servicioCarga->asignarCarga("PLAN-TEST", 1, 1, 4);
 
-        auto actualizada = m_servicioCarga->actualizarCarga(1, "PLAN-TEST", 6);
+        auto actualizada = m_servicioCarga->actualizarCarga(1, "PLAN-TEST", 1, 6);
         QVERIFY(actualizada.ok);
         QCOMPARE(actualizada.valor.horas, 6);
     }
@@ -172,13 +184,13 @@ private slots:
         m_servicioCarga->asignarCarga("PLAN-TEST", 2, 1, 20);
 
         // Intentar actualizar a 5 horas (total 45 > 40)
-        auto resultado = m_servicioCarga->actualizarCarga(1, "PLAN-TEST", 25);
+        auto resultado = m_servicioCarga->actualizarCarga(1, "PLAN-TEST", 1, 25);
         QVERIFY(!resultado.ok);
         QVERIFY(resultado.mensajeError.contains("excederían el límite"));
     }
 
     void actualizarCarga_inexistente_falla() {
-        auto resultado = m_servicioCarga->actualizarCarga(999, "PLAN-TEST", 5);
+        auto resultado = m_servicioCarga->actualizarCarga(999, "PLAN-TEST", 1, 5);
         QVERIFY(!resultado.ok);
         QVERIFY(resultado.mensajeError.contains("No se encontró"));
     }
@@ -186,10 +198,10 @@ private slots:
     void eliminarCarga_exitoso() {
         m_servicioCarga->asignarCarga("PLAN-TEST", 1, 1, 4);
 
-        bool eliminado = m_servicioCarga->eliminarCarga(1, "PLAN-TEST");
+        bool eliminado = m_servicioCarga->eliminarCarga(1, "PLAN-TEST", 1);
         QVERIFY(eliminado);
 
-        auto obtenida = m_servicioCarga->obtenerCarga(1, "PLAN-TEST");
+        auto obtenida = m_servicioCarga->obtenerCarga(1, "PLAN-TEST", 1);
         QVERIFY(!obtenida.ok);
     }
 
@@ -239,12 +251,12 @@ private slots:
     }
 
     void eliminarCarga_planVacio_falla() {
-        bool eliminado = m_servicioCarga->eliminarCarga(1, "");
+        bool eliminado = m_servicioCarga->eliminarCarga(1, "", 1);
         QVERIFY(!eliminado);
     }
 
     void eliminarCarga_materiaIdCero_falla() {
-        bool eliminado = m_servicioCarga->eliminarCarga(0, "PLAN-TEST");
+        bool eliminado = m_servicioCarga->eliminarCarga(0, "PLAN-TEST", 1);
         QVERIFY(!eliminado);
     }
 

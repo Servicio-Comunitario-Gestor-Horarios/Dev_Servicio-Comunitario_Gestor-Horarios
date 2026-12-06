@@ -5,18 +5,16 @@
  * @file plan_form_dialog.hpp
  * @brief Formulario de alta/edición de planes de estudio (Issue #97).
  *
- * El plan se compone de una lista única de materias con sus horas semanales.
- * Los planes nuevos son «globales»: las materias se guardan en el año 1 y la
- * composición las replica en los años 1–5 para el solver. Al editar un plan
- * existente con distribución por años se conserva el año de cada materia.
+ * El plan se compone de materias con sus horas semanales por año. Cada materia
+ * puede tener horas distintas en 1.º, 2.º, …; 0 significa que no se dicta ese año.
  */
 
 #include <QDialog>
+#include <QMap>
 #include <QVector>
 
 #include "backend/services/NucleoDatos.hpp"
 
-class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -39,13 +37,11 @@ public:
      * @param nombreSugerido Nombre propuesto.
      * @param descripcion Descripción inicial.
      * @param materias Materias preseleccionadas (útil al duplicar).
-     * @param global `true` para guardar una lista única replicada en 1–5.
      */
     void prepararCreacion(const QString& codigoSugerido = QString(),
                           const QString& nombreSugerido = QString(),
                           const QString& descripcion = QString(),
-                          const QVector<CargaHorariaDTO>& materias = {},
-                          bool global = true);
+                          const QVector<CargaHorariaDTO>& materias = {});
 
     /** @brief Prepara el diálogo para editar un plan existente. */
     void prepararEdicion(const PlanDTO& plan,
@@ -60,7 +56,6 @@ private slots:
     void quitarMateriaSeleccionada();
     void agregarPorDobleClic();
     void filtrarDisponibles(const QString& texto);
-    void alternarModoGlobal(bool global);
     void actualizarTotales();
     void guardarPlan();
 
@@ -68,8 +63,7 @@ private:
     struct Seleccion {
         int idMateria = -1;
         QString nombre;
-        int horas = 2;
-        int curso = 1;
+        QMap<int, int> horasPorAnio; ///< Año -> horas; 0/ausente = no se dicta.
     };
 
     void setupUi();
@@ -79,7 +73,6 @@ private:
     void agregarFilaSeleccionada(const Seleccion& seleccion);
     QVector<Seleccion> seleccionActual() const;
     bool validarFormulario();
-    bool esGlobal() const;
     QString sugerirCodigo() const;
 
     NucleoDatos* m_nucleo = nullptr;
@@ -97,8 +90,8 @@ private:
     QTableWidget* m_seleccionadas = nullptr;
     QPushButton* m_btnAgregar = nullptr;
     QPushButton* m_btnQuitar = nullptr;
-    QCheckBox* m_global = nullptr;
     QLabel* m_horasTotales = nullptr;
+    int m_numAnios = 6;
 
     QPushButton* m_btnGuardar = nullptr;
     QPushButton* m_btnCancelar = nullptr;

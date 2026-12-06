@@ -6,7 +6,6 @@
 #include "plan_form_dialog.hpp"
 
 #include <QApplication>
-#include <QCheckBox>
 #include <QFormLayout>
 #include <QFrame>
 #include <QGroupBox>
@@ -34,10 +33,6 @@ namespace gestor::frontend::forms {
 namespace {
 constexpr int HORAS_POR_DEFECTO = 2;
 constexpr int HORAS_MAXIMAS_POR_MATERIA = MAX_HORAS_SEMANALES_POR_ANIO;
-constexpr int CURSO_MINIMO = 1;
-constexpr int CURSO_MAXIMO = 6;
-constexpr int ANIO_MINIMO_GLOBAL = 1;
-constexpr int ANIO_MAXIMO_GLOBAL = 5;
 
 QString nombreMateriaDe(const QVector<MateriaDTO>& materias, int id) {
     for (const MateriaDTO& materia : materias) {
@@ -59,7 +54,8 @@ PlanFormDialog::PlanFormDialog(NucleoDatos* nucleo, QWidget* parent)
 void PlanFormDialog::setupUi() {
     setWindowTitle("Plan de estudios");
     setModal(true);
-    resize(960, 720);
+    resize(1060, 720);
+    m_numAnios = 6;
 
     auto* mainLayout = new QVBoxLayout(this);
     mainLayout->setContentsMargins(28, 24, 28, 24);
@@ -145,9 +141,12 @@ void PlanFormDialog::setupUi() {
     layoutSeleccionadas->setContentsMargins(12, 18, 12, 12);
     layoutSeleccionadas->setSpacing(8);
 
-    m_seleccionadas = new QTableWidget(0, 3, grupoSeleccionadas);
-    m_seleccionadas->setHorizontalHeaderLabels(
-        {QStringLiteral("Materia"), QStringLiteral("Horas/sem."), QStringLiteral("Año")});
+    QStringList cabeceras{QStringLiteral("Materia")};
+    for (int anio = 1; anio <= m_numAnios; ++anio)
+        cabeceras << QStringLiteral("%1.º").arg(anio);
+
+    m_seleccionadas = new QTableWidget(0, cabeceras.size(), grupoSeleccionadas);
+    m_seleccionadas->setHorizontalHeaderLabels(cabeceras);
     m_seleccionadas->verticalHeader()->setVisible(false);
     m_seleccionadas->setShowGrid(false);
     m_seleccionadas->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -157,11 +156,11 @@ void PlanFormDialog::setupUi() {
 
     QHeaderView* cabecera = m_seleccionadas->horizontalHeader();
     cabecera->setSectionResizeMode(0, QHeaderView::Stretch);
-    cabecera->setSectionResizeMode(1, QHeaderView::Fixed);
-    cabecera->setSectionResizeMode(2, QHeaderView::Fixed);
-    m_seleccionadas->setColumnWidth(1, 100);
-    m_seleccionadas->setColumnWidth(2, 90);
-    cabecera->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    for (int columna = 1; columna <= m_numAnios; ++columna) {
+        cabecera->setSectionResizeMode(columna, QHeaderView::Fixed);
+        m_seleccionadas->setColumnWidth(columna, 72);
+    }
+    cabecera->setDefaultAlignment(Qt::AlignCenter);
 
     layoutSeleccionadas->addWidget(m_seleccionadas, 1);
 
@@ -170,23 +169,20 @@ void PlanFormDialog::setupUi() {
     selectorLayout->addWidget(grupoSeleccionadas, 2);
     mainLayout->addLayout(selectorLayout, 1);
 
-    // ── Modo global y horas totales ───────────────────────────────────────
+    // ── Horas totales por año ─────────────────────────────────────────────
     auto* totalesLayout = new QHBoxLayout();
     totalesLayout->setSpacing(12);
 
-    m_global = new QCheckBox(
-        QStringLiteral("Plan global: las mismas materias en todos los años (1.º–5.º)"),
+    auto* ayudaMatriz = new QLabel(
+        QStringLiteral("Horas semanales por año. 0 = la materia no se dicta ese año."),
         this);
-    m_global->setChecked(true);
-    m_global->setToolTip(
-        "Si está marcado, las materias se guardan una sola vez y se aplican a los "
-        "años 1 a 5. Desmárquelo para distribuir materias por año.");
+    ayudaMatriz->setWordWrap(true);
+    ayudaMatriz->setStyleSheet(QStringLiteral("color: #64748b; font-size: 12px;"));
 
     m_horasTotales = new QLabel(this);
     m_horasTotales->setObjectName("PlanHorasTotales");
 
-    totalesLayout->addWidget(m_global);
-    totalesLayout->addStretch();
+    totalesLayout->addWidget(ayudaMatriz, 1);
     totalesLayout->addWidget(m_horasTotales);
     mainLayout->addLayout(totalesLayout);
 
@@ -216,8 +212,6 @@ void PlanFormDialog::setupUi() {
             this, &PlanFormDialog::agregarPorDobleClic);
     connect(m_buscar, &QLineEdit::textChanged,
             this, &PlanFormDialog::filtrarDisponibles);
-    connect(m_global, &QCheckBox::toggled,
-            this, &PlanFormDialog::alternarModoGlobal);
     connect(m_btnGuardar, &QPushButton::clicked,
             this, &PlanFormDialog::guardarPlan);
     connect(m_btnCancelar, &QPushButton::clicked,
@@ -343,8 +337,7 @@ void PlanFormDialog::cargarCatalogo() {
 void PlanFormDialog::prepararCreacion(const QString& codigoSugerido,
                                       const QString& nombreSugerido,
                                       const QString& descripcion,
-                                      const QVector<CargaHorariaDTO>& materias,
-                                      bool global) {
+                                      const QVector<CargaHorariaDTO>& materias) {
     m_edicion = false;
     m_codigoOriginal.clear();
 
@@ -361,24 +354,26 @@ void PlanFormDialog::prepararCreacion(const QString& codigoSugerido,
     m_descripcion->setPlainText(descripcion);
 
     m_seleccionadas->setRowCount(0);
-    m_global->setChecked(global);
-    alternarModoGlobal(global);
 
     if (m_materias.isEmpty()) {
         cargarCatalogo();
     }
 
+    QMap<int, Seleccion> porMateria;
     for (const CargaHorariaDTO& carga : materias) {
-        Seleccion seleccion;
+        Seleccion& seleccion = porMateria[carga.idMateria];
         seleccion.idMateria = carga.idMateria;
-        seleccion.horas = carga.horas > 0 ? carga.horas : HORAS_POR_DEFECTO;
-        seleccion.curso = global ? 1 : carga.curso;
-        seleccion.nombre = nombreMateriaDe(m_materias, carga.idMateria);
         if (seleccion.nombre.isEmpty()) {
-            seleccion.nombre = carga.nombreMateria;
+            seleccion.nombre = nombreMateriaDe(m_materias, carga.idMateria);
+            if (seleccion.nombre.isEmpty())
+                seleccion.nombre = carga.nombreMateria;
         }
-        agregarFilaSeleccionada(seleccion);
+        if (carga.curso >= 1 && carga.curso <= m_numAnios && carga.horas > 0)
+            seleccion.horasPorAnio.insert(carga.curso, carga.horas);
     }
+
+    for (const Seleccion& seleccion : porMateria)
+        agregarFilaSeleccionada(seleccion);
 
     refrescarDisponibles();
     actualizarTotales();
@@ -407,31 +402,24 @@ void PlanFormDialog::prepararEdicion(const PlanDTO& plan,
         cargarCatalogo();
     }
 
-    QSet<int> cursos;
-    for (const CargaHorariaDTO& carga : materias) {
-        cursos.insert(carga.curso);
-    }
-
-    const bool global = cursos.isEmpty()
-                        || (cursos.size() == 1
-                            && *cursos.constBegin() >= ANIO_MINIMO_GLOBAL
-                            && *cursos.constBegin() <= ANIO_MAXIMO_GLOBAL);
-
     m_seleccionadas->setRowCount(0);
-    m_global->setChecked(global);
-    alternarModoGlobal(global);
 
+    // Agrupa las filas de carga por materia para pintar una sola fila-matriz.
+    QMap<int, Seleccion> porMateria;
     for (const CargaHorariaDTO& carga : materias) {
-        Seleccion seleccion;
+        Seleccion& seleccion = porMateria[carga.idMateria];
         seleccion.idMateria = carga.idMateria;
-        seleccion.horas = carga.horas > 0 ? carga.horas : HORAS_POR_DEFECTO;
-        seleccion.curso = global ? 1 : carga.curso;
-        seleccion.nombre = nombreMateriaDe(m_materias, carga.idMateria);
         if (seleccion.nombre.isEmpty()) {
-            seleccion.nombre = carga.nombreMateria;
+            seleccion.nombre = nombreMateriaDe(m_materias, carga.idMateria);
+            if (seleccion.nombre.isEmpty())
+                seleccion.nombre = carga.nombreMateria;
         }
-        agregarFilaSeleccionada(seleccion);
+        if (carga.curso >= 1 && carga.curso <= m_numAnios && carga.horas > 0)
+            seleccion.horasPorAnio.insert(carga.curso, carga.horas);
     }
+
+    for (const Seleccion& seleccion : porMateria)
+        agregarFilaSeleccionada(seleccion);
 
     refrescarDisponibles();
     actualizarTotales();
@@ -500,8 +488,7 @@ void PlanFormDialog::agregarMateriaSeleccionada() {
     const int id = item->data(Qt::UserRole).toInt();
     Seleccion seleccion;
     seleccion.idMateria = id;
-    seleccion.horas = HORAS_POR_DEFECTO;
-    seleccion.curso = 1;
+    seleccion.horasPorAnio.insert(1, HORAS_POR_DEFECTO);
     seleccion.nombre = nombreMateriaDe(m_materias, id);
     if (seleccion.nombre.isEmpty()) {
         seleccion.nombre = item->text();
@@ -536,26 +523,16 @@ void PlanFormDialog::agregarFilaSeleccionada(const Seleccion& seleccion) {
     item->setFlags(item->flags() & ~Qt::ItemIsEditable);
     m_seleccionadas->setItem(fila, 0, item);
 
-    auto* horas = new QSpinBox(m_seleccionadas);
-    horas->setRange(1, HORAS_MAXIMAS_POR_MATERIA);
-    horas->setValue(seleccion.horas > 0 ? seleccion.horas : HORAS_POR_DEFECTO);
-    horas->setAlignment(Qt::AlignCenter);
-    connect(horas, qOverload<int>(&QSpinBox::valueChanged),
-            this, [this](int) { actualizarTotales(); });
-    m_seleccionadas->setCellWidget(fila, 1, horas);
+    for (int anio = 1; anio <= m_numAnios; ++anio) {
+        auto* horas = new QSpinBox(m_seleccionadas);
+        horas->setRange(0, HORAS_MAXIMAS_POR_MATERIA);
+        horas->setValue(seleccion.horasPorAnio.value(anio, 0));
+        horas->setAlignment(Qt::AlignCenter);
+        connect(horas, qOverload<int>(&QSpinBox::valueChanged),
+                this, [this](int) { actualizarTotales(); });
+        m_seleccionadas->setCellWidget(fila, anio, horas);
+    }
 
-    auto* anio = new QSpinBox(m_seleccionadas);
-    anio->setRange(CURSO_MINIMO, CURSO_MAXIMO);
-    anio->setValue(seleccion.curso >= CURSO_MINIMO && seleccion.curso <= CURSO_MAXIMO
-                       ? seleccion.curso
-                       : CURSO_MINIMO);
-    anio->setAlignment(Qt::AlignCenter);
-    anio->setEnabled(!esGlobal());
-    connect(anio, qOverload<int>(&QSpinBox::valueChanged),
-            this, [this](int) { actualizarTotales(); });
-    m_seleccionadas->setCellWidget(fila, 2, anio);
-
-    m_seleccionadas->setColumnHidden(2, esGlobal());
     actualizarTotales();
 }
 
@@ -565,7 +542,6 @@ QVector<PlanFormDialog::Seleccion> PlanFormDialog::seleccionActual() const {
         return seleccion;
     }
 
-    const bool global = esGlobal();
     for (int fila = 0; fila < m_seleccionadas->rowCount(); ++fila) {
         QTableWidgetItem* item = m_seleccionadas->item(fila, 0);
         if (!item) {
@@ -576,45 +552,18 @@ QVector<PlanFormDialog::Seleccion> PlanFormDialog::seleccionActual() const {
         actual.idMateria = item->data(Qt::UserRole).toInt();
         actual.nombre = item->text();
 
-        if (auto* horas = qobject_cast<QSpinBox*>(
-                m_seleccionadas->cellWidget(fila, 1))) {
-            actual.horas = horas->value();
-        }
-
-        if (global) {
-            actual.curso = 1;
-        } else if (auto* anio = qobject_cast<QSpinBox*>(
-                       m_seleccionadas->cellWidget(fila, 2))) {
-            actual.curso = anio->value();
+        for (int anio = 1; anio <= m_numAnios; ++anio) {
+            if (auto* horas = qobject_cast<QSpinBox*>(
+                    m_seleccionadas->cellWidget(fila, anio))) {
+                if (horas->value() > 0)
+                    actual.horasPorAnio.insert(anio, horas->value());
+            }
         }
 
         seleccion.append(actual);
     }
 
     return seleccion;
-}
-
-bool PlanFormDialog::esGlobal() const {
-    return m_global && m_global->isChecked();
-}
-
-void PlanFormDialog::alternarModoGlobal(bool global) {
-    if (!m_seleccionadas) {
-        return;
-    }
-
-    m_seleccionadas->setColumnHidden(2, global);
-    for (int fila = 0; fila < m_seleccionadas->rowCount(); ++fila) {
-        if (auto* anio = qobject_cast<QSpinBox*>(
-                m_seleccionadas->cellWidget(fila, 2))) {
-            anio->setEnabled(!global);
-            if (global) {
-                anio->setValue(CURSO_MINIMO);
-            }
-        }
-    }
-
-    actualizarTotales();
 }
 
 void PlanFormDialog::actualizarTotales() {
@@ -625,38 +574,25 @@ void PlanFormDialog::actualizarTotales() {
     const bool isDark = qApp->property("isDarkMode").toBool();
     const QVector<Seleccion> seleccion = seleccionActual();
 
-    int total = 0;
+    QMap<int, int> porAnio;
     bool excede = false;
-    QString texto;
-
-    if (esGlobal()) {
-        for (const Seleccion& item : seleccion) {
-            total += item.horas;
+    for (const Seleccion& item : seleccion) {
+        for (auto it = item.horasPorAnio.constBegin();
+             it != item.horasPorAnio.constEnd(); ++it) {
+            porAnio[it.key()] += it.value();
         }
-        excede = total > MAX_HORAS_SEMANALES_POR_ANIO;
-        texto = QStringLiteral("Horas totales: %1 h/semana (se repiten en 1.º–5.º)")
-                    .arg(total);
-    } else {
-        QMap<int, int> porAnio;
-        for (const Seleccion& item : seleccion) {
-            porAnio[item.curso] += item.horas;
-            total += item.horas;
-        }
-
-        QStringList partes;
-        for (auto it = porAnio.constBegin(); it != porAnio.constEnd(); ++it) {
-            partes << QStringLiteral("%1.º: %2 h").arg(it.key()).arg(it.value());
-            if (it.value() > MAX_HORAS_SEMANALES_POR_ANIO) {
-                excede = true;
-            }
-        }
-
-        texto = QStringLiteral("Horas totales: %1 h (suma por año) · %2")
-                    .arg(total)
-                    .arg(partes.join(QStringLiteral(" · ")));
     }
 
-    m_horasTotales->setText(texto);
+    QStringList partes;
+    for (int anio = 1; anio <= m_numAnios; ++anio) {
+        const int horas = porAnio.value(anio, 0);
+        partes << QStringLiteral("%1.º: %2 h").arg(anio).arg(horas);
+        if (horas > MAX_HORAS_SEMANALES_POR_ANIO)
+            excede = true;
+    }
+
+    m_horasTotales->setText(QStringLiteral("Horas por año · %1")
+                                .arg(partes.join(QStringLiteral(" · "))));
     m_horasTotales->setStyleSheet(
         QStringLiteral("font-size: 13px; font-weight: 700; color: %1;")
             .arg(excede ? QStringLiteral("#dc2626")
@@ -681,22 +617,35 @@ bool PlanFormDialog::validarFormulario() {
     }
 
     const QVector<Seleccion> seleccion = seleccionActual();
-    if (seleccion.isEmpty()) {
-        errores << QStringLiteral("Seleccione al menos una materia para el plan.");
-    }
-
-    QSet<int> ids;
+    QSet<int> idsConHoras;
     QMap<int, int> porAnio;
     for (const Seleccion& item : seleccion) {
-        if (ids.contains(item.idMateria)) {
-            errores << QStringLiteral("No se puede repetir la misma materia en el plan.");
+        int horasMateria = 0;
+        for (auto it = item.horasPorAnio.constBegin();
+             it != item.horasPorAnio.constEnd(); ++it) {
+            if (it.value() <= 0)
+                continue;
+            if (it.value() > MAX_HORAS_SEMANALES_POR_ANIO) {
+                errores << QStringLiteral("La materia «%1» supera el máximo de %2 horas"
+                                          " en %3.º.")
+                               .arg(item.nombre)
+                               .arg(MAX_HORAS_SEMANALES_POR_ANIO)
+                               .arg(it.key());
+            }
+            porAnio[it.key()] += it.value();
+            horasMateria += it.value();
         }
-        ids.insert(item.idMateria);
 
-        if (item.horas <= 0) {
-            errores << QStringLiteral("Las horas semanales deben ser mayores a 0.");
+        if (horasMateria > 0) {
+            if (idsConHoras.contains(item.idMateria)) {
+                errores << QStringLiteral("No se puede repetir la misma materia en el plan.");
+            }
+            idsConHoras.insert(item.idMateria);
         }
-        porAnio[item.curso] += item.horas;
+    }
+
+    if (idsConHoras.isEmpty()) {
+        errores << QStringLiteral("Seleccione al menos una materia y un año con horas.");
     }
 
     for (auto it = porAnio.constBegin(); it != porAnio.constEnd(); ++it) {
@@ -704,6 +653,17 @@ bool PlanFormDialog::validarFormulario() {
             errores << QStringLiteral("El año %1 supera el máximo de %2 horas semanales.")
                            .arg(it.key())
                            .arg(MAX_HORAS_SEMANALES_POR_ANIO);
+        }
+    }
+
+    // Sin huecos: si el año más alto es H, todos los años 1..H deben tener materia.
+    if (!porAnio.isEmpty()) {
+        const int maxCurso = porAnio.lastKey();
+        for (int curso = 1; curso <= maxCurso; ++curso) {
+            if (porAnio.value(curso, 0) <= 0) {
+                errores << QStringLiteral("El plan no puede tener años sin materias: falta %1.º.")
+                               .arg(curso);
+            }
         }
     }
 
@@ -728,13 +688,17 @@ void PlanFormDialog::guardarPlan() {
 
     const QVector<Seleccion> seleccion = seleccionActual();
     QVector<PlanMateriaDTO> materias;
-    materias.reserve(seleccion.size());
     for (const Seleccion& item : seleccion) {
-        PlanMateriaDTO dto;
-        dto.idMateria = item.idMateria;
-        dto.curso = esGlobal() ? 1 : item.curso;
-        dto.horas = item.horas;
-        materias.append(dto);
+        for (auto it = item.horasPorAnio.constBegin();
+             it != item.horasPorAnio.constEnd(); ++it) {
+            if (it.value() <= 0)
+                continue;
+            PlanMateriaDTO dto;
+            dto.idMateria = item.idMateria;
+            dto.curso = it.key();
+            dto.horas = it.value();
+            materias.append(dto);
+        }
     }
 
     const QString nombre = m_nombre->text().trimmed();

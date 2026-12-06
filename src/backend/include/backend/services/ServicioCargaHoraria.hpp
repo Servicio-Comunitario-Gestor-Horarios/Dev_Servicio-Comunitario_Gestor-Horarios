@@ -42,17 +42,19 @@ public:
     Resultado<CargaHorariaDTO> asignarCarga(const QString& codigoPlan, int idMateria,
                                             int curso, int horas);
 
-    /** @brief Obtiene un registro de carga por ID de materia. */
-    Resultado<CargaHorariaDTO> obtenerCarga(int idMateria, const QString& codigoPlan) const;
+    /** @brief Obtiene un registro de carga por materia, plan y año. */
+    Resultado<CargaHorariaDTO> obtenerCarga(int idMateria, const QString& codigoPlan,
+                                            int curso) const;
 
     /** @brief Lista toda la carga horaria de un plan. */
     QVector<CargaHorariaDTO> listarCargaPorPlan(const QString& codigoPlan) const;
 
-    /** @brief Actualiza las horas de un registro de carga. */
-    Resultado<CargaHorariaDTO> actualizarCarga(int idMateria, const QString& codigoPlan, int horas);
+    /** @brief Actualiza las horas de una materia en un plan y año. */
+    Resultado<CargaHorariaDTO> actualizarCarga(int idMateria, const QString& codigoPlan,
+                                               int curso, int horas);
 
-    /** @brief Elimina un registro de carga. */
-    bool eliminarCarga(int idMateria, const QString& codigoPlan);
+    /** @brief Elimina la carga de una materia en un plan y año. */
+    bool eliminarCarga(int idMateria, const QString& codigoPlan, int curso);
 
     // ─── Consultas para el solver ────────────────────────────────────────
 

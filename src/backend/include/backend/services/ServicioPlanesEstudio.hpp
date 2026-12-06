@@ -22,10 +22,9 @@ struct PlanDTO {
 /**
  * @brief Materia asociada a un plan, con su año y horas semanales.
  *
- * Los planes nuevos creados desde la interfaz son «globales»: todas sus
- * materias se guardan con `curso = 1` y la composición para el solver las
- * replica en los años 1–5. Los planes existentes conservan el curso real de
- * cada materia.
+ * Cada materia se guarda con su año (`curso`) y sus horas. Una misma materia
+ * puede aparecer en varios años con horas distintas; la composición para el
+ * solver usa exactamente esas filas.
  */
 struct PlanMateriaDTO {
     int idMateria = -1;
@@ -60,8 +59,9 @@ public:
      * @brief Crea un plan y sus materias dentro de una sola transacción.
      *
      * Valida que el código sea numérico y único, que el nombre no esté repetido,
-     * que haya al menos una materia sin duplicados y que ningún año supere el
-     * máximo de horas semanales. Si algo falla no deja el plan a medias.
+     * que haya al menos una materia sin duplicados por materia+año, que no haya
+     * años sin materias hasta el año más alto y que ningún año supere el máximo
+     * de horas semanales. Si algo falla no deja el plan a medias.
      */
     Resultado<PlanDTO> crearPlanCompleto(const QString& codigo, const QString& nombre,
                                          const QString& descripcion,
@@ -85,7 +85,8 @@ private:
 
     bool validarPlan(const QString& codigo, const QString& nombre, QString& error) const;
 
-    /// Valida la lista de materias del plan (no vacía, sin duplicados, horas y tope anual).
+    /// Valida la lista de materias del plan (no vacía, sin duplicados por materia+año,
+    /// años contiguos, horas y tope anual).
     bool validarMaterias(const QVector<PlanMateriaDTO>& materias, QString& error) const;
 
     /// Comprueba que el nombre no lo use ya otro plan (ignorando `codigoExcluido`).

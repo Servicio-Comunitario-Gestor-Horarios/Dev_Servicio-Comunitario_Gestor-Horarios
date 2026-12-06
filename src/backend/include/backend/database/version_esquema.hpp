@@ -12,6 +12,9 @@ namespace VersionEsquema
 {
     /// Versión de esquema que espera esta compilación de la aplicación (marca única).
     ///
+    /// v10: `PlanEstudio_Materia` identifica la carga por `(plan, materia, curso)`,
+    /// lo que permite horas distintas de la misma materia en años distintos. Los
+    /// planes globales antiguos se expanden a 1.º–5.º al migrar.
     /// v9: la cualificación docente-materia puede limitarse a un plan
     /// (`Profesor_Materia.codigo_PlanEstudio` y `Profesor_Materia_Suplente`); la
     /// migración desde v8 conserva las asignaciones existentes como «cualquier plan».
@@ -29,9 +32,9 @@ namespace VersionEsquema
     /// v3: catálogo de tipos de aula con clave normalizada, referencia de tipo
     /// obligatoria en aulas y materias, y eventos del turno con identidad y orden
     /// (se retira el registro de recesos).
-    constexpr int VERSION_ESQUEMA_ACTUAL = 9;
+    constexpr int VERSION_ESQUEMA_ACTUAL = 10;
 
-    /// Última versión desde la que existe una migración conservadora.
+    /// Versión mínima desde la que existe una migración conservadora.
     constexpr int VERSION_ESQUEMA_MIGRABLE = 8;
 
     /// Resultado de decidir qué hacer al abrir una base de datos.

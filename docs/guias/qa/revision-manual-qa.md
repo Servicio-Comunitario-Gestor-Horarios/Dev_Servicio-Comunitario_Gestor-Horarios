@@ -103,8 +103,8 @@ qué caso y qué bloque.
 | **QA-INS-05** | La consola viene en la entrega | `gestor-horarios-consola.exe --version` | Responde con su versión. **Si no existe el archivo, repórtalo como S1**: sin consola no se pueden crear turnos |
 | **QA-INS-06** | Ayuda de la consola | `gestor-horarios-consola.exe --ayuda` | Lista los comandos (`turnos crear`, `eventos`, `docentes`, `aulas`, `materias`, `planes`, `cursos`…) |
 | **QA-INS-07** | Primer arranque limpio | Con `%APPDATA%\LiceoRobertSerra` inexistente, abre la app | Arranca sin errores y crea la base; Inicio muestra 0 docentes / 0 aulas / 0 materias |
-| **QA-INS-08** | Migración v8→v9 | Abre una base v8 con aulas, turnos, materias y asignaciones docente-materia | Crea un respaldo `.respaldo-…`, migra sin perder datos y deja las asignaciones existentes como «cualquier plan» |
-| **QA-INS-09** | Migración sin respaldo | Simula que no se puede escribir el respaldo | La app avisa y **no modifica** la base; sigue en v8 |
+| **QA-INS-10** | Migración v8/v9→v10 | Abre una base v8 o v9 con aulas, turnos, materias, planes y asignaciones docente-materia | Crea un respaldo `.respaldo-…`, migra sin perder datos, expande los planes globales antiguos a 1.º–5.º y deja las asignaciones como «cualquier plan» |
+| **QA-INS-11** | Migración sin respaldo | Simula que no se puede escribir el respaldo | La app avisa y **no modifica** la base; conserva su versión |
 | **QA-INS-08** | Instancia única | Con la app abierta, doble clic otra vez | No se abre otra ventana: enfoca la existente o avisa. En el Administrador de tareas, un solo proceso de UI |
 | **QA-INS-09** | Sin las DLL | Mueve solo el `.exe` a otra carpeta y ejecútalo | Falla por DLL ausente (esperado). Devuélvelo a su sitio |
 | **QA-INS-10** | Pantalla pequeña / escalado | Prueba al 100 %, 125 % y 150 % de escalado | Nada queda cortado ni fuera de pantalla; la ventana se adapta |
@@ -155,8 +155,8 @@ Casos específicos de la carga (los demás son la propia tabla del anexo):
 | **QA-CAR-06** | Materia de cancha | Crea `Educación Física 1º` con tipo `Cancha` | Guarda; la materia queda marcada con su tipo |
 | **QA-CAR-07** | Plan con código no numérico | Código `ABC1` | «El código del plan debe ser numérico y único.» |
 | **QA-CAR-08** | Plan duplicado | Crea dos planes con código `31059` | Rechaza el segundo |
-| **QA-CAR-09** | Plan por años | Desmarca «Plan global» y reparte materias por año | El reparto se conserva al reabrir el plan |
-| **QA-CAR-10** | Materia con 0 horas | Intenta dejar una materia del plan a 0 h | Se rechaza o se guarda como 0 según el diseño: **anótalo**, la generación no debe perder clases sin avisar |
+| **QA-CAR-09** | Plan por años | Asigna a una materia horas distintas en 1.º y 2.º | El reparto se conserva al reabrir el plan; no se replica un único valor |
+| **QA-CAR-10** | Materia con 0 horas | Deja una materia a 0 h en un año | Ese año no crea fila para la materia; 0 significa «no se dicta» |
 | **QA-CAR-11** | Cédula no numérica | Docente con cédula `P001` | «La cédula debe contener únicamente números (sin puntos, espacios ni símbolos).» |
 | **QA-CAR-12** | Cédula duplicada | Repite una cédula ya usada | Mensaje con el docente que ya la tiene |
 | **QA-CAR-13** | Email inválido | `ana.garcia`, `ana@centro` | Rechaza y marca el campo |
@@ -231,6 +231,8 @@ errores se confunden con fallos del motor.
 | **QA-ASG-02** | Eliminar materia | Elimina una materia que está en un plan y asignada a un docente | Aviso del impacto; no quedan referencias rotas |
 | **QA-ASG-03** | Eliminar plan en uso | Elimina el plan 31060 | Pide confirmación y avisa; los cursos afectados se señalan en Generación |
 | **QA-ASG-04** | Buscador de materias | En el plan, busca `Matem` en «Materias disponibles» | Filtra correctamente con acentos y mayúsculas |
+| **QA-ASG-05** | Horas por año | En un plan, pon `Matemática` con 4 h en 1.º, 5 h en 2.º y 0 en 3.º | Se guarda la materia en 1.º y 2.º con horas distintas; 3.º no crea fila |
+| **QA-ASG-06** | Años sin materias | Deja 1.º y 3.º con materias, pero 2.º en 0 | El formulario rechaza el plan: «no puede tener años sin materias» |
 
 ### 6.4 Generación de horario
 

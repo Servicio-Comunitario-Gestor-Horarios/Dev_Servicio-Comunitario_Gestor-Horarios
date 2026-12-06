@@ -237,7 +237,7 @@ namespace
             "horas INTEGER NOT NULL CHECK(horas > 0),"
             "fecha_creacion TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,"
             "fecha_modificacion TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,"
-            "PRIMARY KEY (codigo_PlanEstudio, id_Materia)"
+            "PRIMARY KEY (codigo_PlanEstudio, id_Materia, curso)"
             ")"
         )) return false;
 
@@ -378,6 +378,62 @@ bool Migracion::migrarV8aV9(QSqlDatabase& db)
             "PRIMARY KEY (id_Profesor, id_Materia, codigo_PlanEstudio)"
             ")")) return false;
     }
+
+    return true;
+}
+
+bool Migracion::migrarV9aV10(QSqlDatabase& db)
+{
+    QSqlQuery query(db);
+
+    if (!ejecutar(query, "DROP TABLE IF EXISTS PlanEstudio_Materia_v10")) return false;
+    if (!ejecutar(query,
+        "CREATE TABLE PlanEstudio_Materia_v10 ("
+        "codigo_PlanEstudio TEXT NOT NULL REFERENCES PlanEstudio(codigo),"
+        "id_Materia INTEGER NOT NULL REFERENCES Materias(id),"
+        "curso INTEGER NOT NULL CHECK(curso > 0),"
+        "horas INTEGER NOT NULL CHECK(horas > 0),"
+        "fecha_creacion TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+        "fecha_modificacion TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+        "PRIMARY KEY (codigo_PlanEstudio, id_Materia, curso)"
+        ")")) return false;
+
+    const QString cursos =
+        QStringLiteral("(SELECT 1 AS curso UNION ALL SELECT 2 UNION ALL "
+                       "SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5)");
+
+    // Planes antiguos en modo global: todas sus filas están en curso 1. Se
+    // expanden a 1.º–5.º con las mismas horas, que era el comportamiento previo.
+    if (!ejecutar(query,
+        QStringLiteral(
+            "INSERT INTO PlanEstudio_Materia_v10 "
+            "(codigo_PlanEstudio, id_Materia, curso, horas, fecha_creacion, "
+            " fecha_modificacion) "
+            "SELECT pm.codigo_PlanEstudio, pm.id_Materia, y.curso, pm.horas, "
+            "       pm.fecha_creacion, pm.fecha_modificacion "
+            "FROM PlanEstudio_Materia pm "
+            "CROSS JOIN %1 y "
+            "WHERE NOT EXISTS ("
+            "  SELECT 1 FROM PlanEstudio_Materia x "
+            "  WHERE x.codigo_PlanEstudio = pm.codigo_PlanEstudio AND x.curso <> 1"
+            ")").arg(cursos))) return false;
+
+    // Planes con distribución por años: se copian literalmente.
+    if (!ejecutar(query,
+        "INSERT INTO PlanEstudio_Materia_v10 "
+        "(codigo_PlanEstudio, id_Materia, curso, horas, fecha_creacion, "
+        " fecha_modificacion) "
+        "SELECT pm.codigo_PlanEstudio, pm.id_Materia, pm.curso, pm.horas, "
+        "       pm.fecha_creacion, pm.fecha_modificacion "
+        "FROM PlanEstudio_Materia pm "
+        "WHERE EXISTS ("
+        "  SELECT 1 FROM PlanEstudio_Materia x "
+        "  WHERE x.codigo_PlanEstudio = pm.codigo_PlanEstudio AND x.curso <> 1"
+        ")")) return false;
+
+    if (!ejecutar(query, "DROP TABLE PlanEstudio_Materia")) return false;
+    if (!ejecutar(query,
+        "ALTER TABLE PlanEstudio_Materia_v10 RENAME TO PlanEstudio_Materia")) return false;
 
     return true;
 }

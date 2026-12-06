@@ -235,17 +235,47 @@ private slots:
         QVERIFY(resultado.mensajeError.contains("al menos una materia"));
     }
 
-    void crearPlanCompleto_materiaDuplicada_falla() {
+    void crearPlanCompleto_materiaDuplicadaMismoAnio_falla() {
         const int mat1 = crearMateria("Biología");
         QVector<PlanMateriaDTO> materias;
         materias.append(PlanMateriaDTO{mat1, 1, 2});
-        materias.append(PlanMateriaDTO{mat1, 2, 2});
+        materias.append(PlanMateriaDTO{mat1, 1, 2});
 
         auto resultado = m_servicio->crearPlanCompleto(
             "2003", "Plan duplicado", QString(), materias);
 
         QVERIFY(!resultado.ok);
         QVERIFY(resultado.mensajeError.contains("repetir"));
+    }
+
+    void crearPlanCompleto_mismaMateriaDistintosAnios_ok() {
+        const int mat1 = crearMateria("Biología");
+        QVector<PlanMateriaDTO> materias;
+        materias.append(PlanMateriaDTO{mat1, 1, 2});
+        materias.append(PlanMateriaDTO{mat1, 2, 3});
+
+        auto resultado = m_servicio->crearPlanCompleto(
+            "2005", "Plan por años", QString(), materias);
+
+        QVERIFY2(resultado.ok, qPrintable(resultado.mensajeError));
+        const auto carga = cargaDe("2005");
+        QCOMPARE(carga.size(), 2);
+        QCOMPARE(carga[0].horas, 2);
+        QCOMPARE(carga[1].horas, 3);
+    }
+
+    void crearPlanCompleto_huecoDeAnios_falla() {
+        const int mat1 = crearMateria("Biología");
+        const int mat2 = crearMateria("Química");
+        QVector<PlanMateriaDTO> materias;
+        materias.append(PlanMateriaDTO{mat1, 1, 2});
+        materias.append(PlanMateriaDTO{mat2, 3, 2});
+
+        auto resultado = m_servicio->crearPlanCompleto(
+            "2006", "Plan con hueco", QString(), materias);
+
+        QVERIFY(!resultado.ok);
+        QVERIFY(resultado.mensajeError.contains("años sin materias"));
     }
 
     void crearPlanCompleto_excedeHoras_falla() {

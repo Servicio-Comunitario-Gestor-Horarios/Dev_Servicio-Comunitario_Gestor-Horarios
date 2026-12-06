@@ -128,10 +128,12 @@ Resultado<CargaHorariaDTO> ServicioCargaHoraria::asignarCarga(const QString& cod
         return Resultado<CargaHorariaDTO>::error("Error al confirmar la transacción.");
     }
 
-    return obtenerCarga(idMateria, codigoPlan);
+    return obtenerCarga(idMateria, codigoPlan, curso);
 }
 
-Resultado<CargaHorariaDTO> ServicioCargaHoraria::obtenerCarga(int idMateria, const QString& codigoPlan) const {
+Resultado<CargaHorariaDTO> ServicioCargaHoraria::obtenerCarga(int idMateria,
+                                                              const QString& codigoPlan,
+                                                              int curso) const {
     if (idMateria <= 0) {
         return Resultado<CargaHorariaDTO>::error("ID de materia inválido.");
     }
@@ -140,15 +142,21 @@ Resultado<CargaHorariaDTO> ServicioCargaHoraria::obtenerCarga(int idMateria, con
         return Resultado<CargaHorariaDTO>::error("Código de plan inválido.");
     }
 
+    if (curso < CURSO_MINIMO || curso > CURSO_MAXIMO) {
+        return Resultado<CargaHorariaDTO>::error("El curso debe estar entre 1 y 6.");
+    }
+
     QSqlQuery query(m_db);
     query.prepare(
         "SELECT pm.codigo_PlanEstudio, pm.id_Materia, pm.curso, pm.horas, m.nombre "
         "FROM PlanEstudio_Materia pm "
         "JOIN Materias m ON pm.id_Materia = m.id "
-        "WHERE pm.id_Materia = :idMateria AND pm.codigo_PlanEstudio = :codigoPlan"
+        "WHERE pm.id_Materia = :idMateria AND pm.codigo_PlanEstudio = :codigoPlan "
+        "AND pm.curso = :curso"
     );
     query.bindValue(":idMateria", idMateria);
     query.bindValue(":codigoPlan", codigoPlan.trimmed());
+    query.bindValue(":curso", curso);
 
     if (!query.exec()) {
         qCritical() << "Error al obtener carga:" << query.lastError().text();
@@ -195,7 +203,7 @@ QVector<CargaHorariaDTO> ServicioCargaHoraria::listarCargaPorPlan(const QString&
 
 Resultado<CargaHorariaDTO> ServicioCargaHoraria::actualizarCarga(int idMateria,
                                                                   const QString& codigoPlan,
-                                                                  int horas) {
+                                                                  int curso, int horas) {
     if (idMateria <= 0) {
         return Resultado<CargaHorariaDTO>::error("ID de materia inválido.");
     }
@@ -204,12 +212,16 @@ Resultado<CargaHorariaDTO> ServicioCargaHoraria::actualizarCarga(int idMateria,
         return Resultado<CargaHorariaDTO>::error("Código de plan inválido.");
     }
 
+    if (curso < CURSO_MINIMO || curso > CURSO_MAXIMO) {
+        return Resultado<CargaHorariaDTO>::error("El curso debe estar entre 1 y 6.");
+    }
+
     if (horas <= 0) {
         return Resultado<CargaHorariaDTO>::error("Las horas deben ser mayores a 0.");
     }
 
     // Obtener el registro actual para verificar límites
-    auto cargaActual = obtenerCarga(idMateria, codigoPlan);
+    auto cargaActual = obtenerCarga(idMateria, codigoPlan, curso);
     if (!cargaActual.ok) {
         return Resultado<CargaHorariaDTO>::error(cargaActual.mensajeError, cargaActual.codigoError);
     }
@@ -235,11 +247,13 @@ Resultado<CargaHorariaDTO> ServicioCargaHoraria::actualizarCarga(int idMateria,
         "UPDATE PlanEstudio_Materia SET "
         "horas = :horas, "
         "fecha_modificacion = CURRENT_TIMESTAMP "
-        "WHERE codigo_PlanEstudio = :codigoPlan AND id_Materia = :idMateria"
+        "WHERE codigo_PlanEstudio = :codigoPlan AND id_Materia = :idMateria "
+        "AND curso = :curso"
     );
     query.bindValue(":horas", horas);
     query.bindValue(":codigoPlan", codigoPlan.trimmed());
     query.bindValue(":idMateria", idMateria);
+    query.bindValue(":curso", curso);
 
     if (!query.exec()) {
         qCritical() << "Error al actualizar carga:" << query.lastError().text();
@@ -260,21 +274,25 @@ Resultado<CargaHorariaDTO> ServicioCargaHoraria::actualizarCarga(int idMateria,
         return Resultado<CargaHorariaDTO>::error("Error al confirmar la transacción.");
     }
 
-    return obtenerCarga(idMateria, codigoPlan);
+    return obtenerCarga(idMateria, codigoPlan, curso);
 }
 
-bool ServicioCargaHoraria::eliminarCarga(int idMateria, const QString& codigoPlan) {
-    if (idMateria <= 0 || codigoPlan.trimmed().isEmpty()) {
+bool ServicioCargaHoraria::eliminarCarga(int idMateria, const QString& codigoPlan,
+                                         int curso) {
+    if (idMateria <= 0 || codigoPlan.trimmed().isEmpty()
+        || curso < CURSO_MINIMO || curso > CURSO_MAXIMO) {
         return false;
     }
 
     QSqlQuery query(m_db);
     query.prepare(
         "DELETE FROM PlanEstudio_Materia "
-        "WHERE codigo_PlanEstudio = :codigoPlan AND id_Materia = :idMateria"
+        "WHERE codigo_PlanEstudio = :codigoPlan AND id_Materia = :idMateria "
+        "AND curso = :curso"
     );
     query.bindValue(":codigoPlan", codigoPlan.trimmed());
     query.bindValue(":idMateria", idMateria);
+    query.bindValue(":curso", curso);
 
     if (!query.exec()) {
         qCritical() << "Error al eliminar carga:" << query.lastError().text();
