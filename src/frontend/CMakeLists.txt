@@ -54,6 +54,7 @@ set(FRONTEND_HEADERS
 				src/widgets/combo_multiple.hpp
 				src/widgets/selector_materias.hpp
 				src/services/generacion_tipos.hpp
+				src/services/turno_visual.hpp
 				src/services/exportador_horarios_excel.hpp
 )
 

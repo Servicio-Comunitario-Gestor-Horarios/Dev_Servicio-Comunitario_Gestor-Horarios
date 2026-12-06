@@ -201,6 +201,11 @@ if(TARGET frontend AND TARGET backend)
 	target_include_directories(test_preferencias_generacion PRIVATE
 					${CMAKE_SOURCE_DIR}/src/frontend/src)
 
+	# Modelo visual del turno: secuencia real, margen y problemas con severidad.
+	add_qtest(test_turno_visual frontend/test_turno_visual.cpp backend)
+	target_include_directories(test_turno_visual PRIVATE
+					${CMAKE_SOURCE_DIR}/src/frontend/src)
+
 	# La rejilla dirigida por datos (turnos, recesos y bloques de varias franjas)
 	# es lógica pura del modelo de la visualización.
 	add_qtest(test_cuadricula_horario frontend/test_cuadricula_horario.cpp frontend)
