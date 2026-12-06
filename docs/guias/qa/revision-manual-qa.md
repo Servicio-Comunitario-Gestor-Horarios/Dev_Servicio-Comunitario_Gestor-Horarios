@@ -275,6 +275,10 @@ errores se confunden con fallos del motor.
 | **QA-CFG-04** | Días | 1 y luego 6 días | La rejilla muestra exactamente esos días; aparece sábado y no se ofrece domingo |
 | **QA-CFG-05** | Aula fija | Desactiva «Usar el aula fija…» y genera | El motor reparte aulas; el resumen lo indica y no asigna dos cursos al mismo aula |
 | **QA-CFG-06** | Extremos | Duración 30 y 90 min | Se aceptan; si no encaja en la ventana del turno, aviso comprensible |
+| **QA-CFG-07** | Editor visual | Abre un turno y añade un receso | La línea de tiempo muestra franjas, evento y margen con horas reales y colores; el estado dice «Turno válido» |
+| **QA-CFG-08** | Error de evento | Añade un evento con horas fuera de la ventana de su posición, o dos eventos solapados | El bloque se marca en rojo, el panel lista el problema y **OK** queda deshabilitado |
+| **QA-CFG-09** | Aviso de margen | Configura un turno con margen mayor o igual a una franja | El estado es «Revisar» en ámbar, se explica el margen y **OK** sigue habilitado |
+| **QA-CFG-10** | Estado en la tabla | Cambia la duración en Configuración | Los iconos ✓/⚠/✕ y el resumen de la pestaña Turnos se recalculan sin reabrir el diálogo |
 
 ---
 

@@ -411,6 +411,16 @@ ocurre dentro de un turno (un descanso, un acto, una pausa…): tiene `id` propi
   `orden <= 0` reciben el siguiente orden de su posición; no se elimina un turno que tenga cursos
   asignados. La pestaña **Turnos** de Configuración edita en memoria y solo llama a este método al
   pulsar **Guardar**.
+- **Editor visual.** El diálogo de turno muestra una línea de tiempo vertical con franjas, eventos
+  y margen en hora real. Las franjas van en azul/índigo, los eventos en ámbar y el margen en gris
+  discontinuo; los errores llevan borde rojo y los avisos borde ámbar. El estado se actualiza en
+  vivo («Turno válido», «Revisar» o «No se puede guardar») con la lista de problemas y el resumen
+  de margen. **OK se deshabilita solo con errores**; los avisos permiten guardar. La tabla de
+  turnos añade un icono de estado (✓/⚠/✕) y un resumen que se recalcula al cambiar la duración.
+  Un evento que ocupa más que una franja nominal desplaza la siguiente (aviso); sus horas
+  explícitas fuera de la ventana de la posición o solapadas con otro evento son error. La
+  secuencia y los problemas se calculan en `src/frontend/src/services/turno_visual.hpp`,
+  reutilizando `errorDeEncaje`, `ventanaDePosicion` y `eventoDentroDeVentana`.
 
 #### 2.4.3 Tipos de aula (`ServicioTiposAula`)
 
