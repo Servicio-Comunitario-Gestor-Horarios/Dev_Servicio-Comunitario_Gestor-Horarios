@@ -1,6 +1,5 @@
 <RCC>
     <qresource prefix="/">
         <file>logo.png</file>
-        <file>test_data/test_schedules.json</file>
     </qresource>
 </RCC>

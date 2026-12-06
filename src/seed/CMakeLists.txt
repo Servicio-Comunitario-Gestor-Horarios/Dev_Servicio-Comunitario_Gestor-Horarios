@@ -2,6 +2,10 @@
 # ===
 # Módulo seed: el centro real del Liceo Nacional Robert Serra (2026/2027).
 #
+# **Fixture de tests**: solo se compila con `BUILD_TESTING=ON` y no produce
+# ejecutable. Los tests lo aplican sobre un `QTemporaryDir` que se elimina al
+# terminar; nunca toca la base de la aplicación.
+#
 # Biblioteca estática con el perfil del conjunto, la plantilla de docentes y el
 # aplicador. No depende de OR-Tools ni de Qt Widgets: enlaza `datos` (que arrastra
 # `backend` + Qt6 Core/Sql) para persistir el centro en la base.
@@ -34,23 +38,6 @@ target_link_libraries(seed PUBLIC
 
 set_project_warnings(seed)
 
-# ── Ejecutable gestor-horarios-seed (herramienta de desarrollo, plan 008 §1/§7) ──
-# CLI de la aplicación del conjunto de datos de prueba. Enlaza `seed` (que arrastra
-# `datos` + Qt6 Core/Sql); `PROJECT_VERSION` para `--version`.
-add_executable(gestor-horarios-seed
-				src/main.cpp
-)
-
-target_include_directories(gestor-horarios-seed PRIVATE
-				${CMAKE_CURRENT_SOURCE_DIR}/include
-)
-
-target_link_libraries(gestor-horarios-seed PRIVATE
-				seed
-)
-
-target_compile_definitions(gestor-horarios-seed PRIVATE
-				PROJECT_VERSION="${PROJECT_VERSION}"
-)
-
-set_project_warnings(gestor-horarios-seed)
+# No hay ejecutable `gestor-horarios-seed`: la seed dejó de ser una herramienta
+# que puebla bases reales. `src/main.cpp` se retiró con el CLI; los tests enlazan
+# directamente la biblioteca `seed`.

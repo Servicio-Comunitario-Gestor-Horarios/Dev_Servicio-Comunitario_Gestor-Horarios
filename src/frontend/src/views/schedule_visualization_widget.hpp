@@ -39,13 +39,11 @@ private slots:
 private:
     void setupUi();
     void ensureSchedulesDirectory();
-    void copyEmbeddedTestSchedules();
     void sendRequest(const QString& op, const QJsonObject& payload);
     void showTeacherSchedules(const QJsonObject& data);
     void showStudentSchedules(const QJsonObject& data);
     void handleTeacherSchedulesResponse(const QJsonObject& respuesta);
     void handleStudentSchedulesResponse(const QJsonObject& respuesta);
-    void handleLoadTestDataResponse(const QJsonObject& respuesta);
 
     QPushButton* m_btnTeacherSchedules = nullptr;
     QPushButton* m_btnStudentSchedules = nullptr;

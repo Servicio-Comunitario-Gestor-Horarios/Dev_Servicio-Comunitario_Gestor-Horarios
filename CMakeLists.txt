@@ -34,10 +34,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(BUILD_BACKEND "Build backend, middleware, and solver (requires OR-Tools)" ON)
 option(BUILD_TESTING "Build tests" ON)
 option(BUILD_CONSOLA "Build the DB console tool (requires BUILD_BACKEND)" ON)
-option(BUILD_SEED "Build the test-data seeder (requires BUILD_BACKEND)" ON)
 # BUILD_FRONTEND=OFF omite la interfaz Qt y el ejecutable `gestor-horarios`.
 # `src/app` se sigue configurando porque `app_core` (instancia única) no depende
-# de la UI. Sirve para verificar backend, seed y consola sin la interfaz.
+# de la UI. Sirve para verificar backend y consola sin la interfaz.
+# El antiguo `BUILD_SEED` desapareció: la seed es solo un fixture de tests y se
+# compila únicamente con `BUILD_TESTING=ON` (ver `src/CMakeLists.txt`).
 option(BUILD_FRONTEND "Build the Qt GUI frontend and the gestor-horarios executable" ON)
 
 # ── Dependencias externas ──

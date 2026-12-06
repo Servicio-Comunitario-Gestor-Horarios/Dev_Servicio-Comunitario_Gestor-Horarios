@@ -523,9 +523,8 @@ No se convierte, no se completan tipos y el archivo no se toca. Para usarlo: **r
 los datos del centro (que ya persisten `TiposAula`, `id_tipo_aula` y los eventos con identidad) con
 la versión actual.
 
-Un 1.0 **completo** (todas las secciones, con `recesos` y sin tipos) es el fixture versionado
-[`test/data/preset-1.0.json`](../test/data/preset-1.0.json), que la suite usa justo para comprobar
-este rechazo y que sus bytes no cambian.
+La suite comprueba este rechazo generando un 1.0 en un directorio temporal (el repositorio no
+versiona presets) y verificando que sus bytes no cambian.
 
 ---
 

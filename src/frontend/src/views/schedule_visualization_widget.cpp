@@ -170,28 +170,6 @@ void ScheduleVisualizationWidget::ensureSchedulesDirectory()
         dir.mkpath(m_schedulesDir);
     }
     
-    // Copiar el archivo de prueba integrado si no existe ningún archivo
-    QDir schedulesDir(m_schedulesDir);
-    if (schedulesDir.entryList(QStringList() << "*.json", QDir::Files).isEmpty()) {
-        copyEmbeddedTestSchedules();
-    }
-}
-
-void ScheduleVisualizationWidget::copyEmbeddedTestSchedules()
-{
-    QFile sourceFile(":/test_data/test_schedules.json");
-    if (sourceFile.open(QIODevice::ReadOnly)) {
-        QByteArray data = sourceFile.readAll();
-        sourceFile.close();
-        
-        QString destPath = m_schedulesDir + "/test_schedules.json";
-        QFile destFile(destPath);
-        if (destFile.open(QIODevice::WriteOnly)) {
-            destFile.write(data);
-            destFile.close();
-            qDebug() << "Archivo de prueba copiado a:" << destPath;
-        }
-    }
 }
 
 void ScheduleVisualizationWidget::setClient(InternalClient* client)
@@ -376,8 +354,7 @@ void ScheduleVisualizationWidget::onRespuestaRecibida(const QJsonObject& respues
     // Solo responder a las operaciones de esta vista; otras (p. ej. la
     // generación de horarios) se gestionan en sus propios widgets.
     const bool esPropia = (op == "teacher_schedules_list" ||
-                           op == "student_schedules_list" ||
-                           op == "load_test_schedules");
+                           op == "student_schedules_list");
     if (!esPropia) {
         return;
     }
@@ -394,8 +371,6 @@ void ScheduleVisualizationWidget::onRespuestaRecibida(const QJsonObject& respues
         handleTeacherSchedulesResponse(respuesta);
     } else if (op == "student_schedules_list") {
         handleStudentSchedulesResponse(respuesta);
-    } else if (op == "load_test_schedules") {
-        handleLoadTestDataResponse(respuesta);
     }
 }
 
@@ -436,11 +411,4 @@ void ScheduleVisualizationWidget::handleStudentSchedulesResponse(const QJsonObje
             "Horarios de estudiantes recibidos del backend.\n"
             "Haga clic en 'Horarios de Estudiantes' para visualizarlos.", false);
     }
-}
-
-void ScheduleVisualizationWidget::handleLoadTestDataResponse(const QJsonObject& respuesta)
-{
-    Q_UNUSED(respuesta);
-    ScheduleTheme::showStyledMessage(this, "Éxito",
-        "Datos de prueba cargados correctamente en el backend.", false);
 }

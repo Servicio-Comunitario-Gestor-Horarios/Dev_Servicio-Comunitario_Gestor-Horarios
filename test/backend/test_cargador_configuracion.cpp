@@ -285,13 +285,20 @@ private slots:
                  qPrintable(config.mensajeError));
     }
 
-    /// RF-2: el preset 1.0 versionado se rechaza nombrando el archivo, la versión y la acción.
-    /// El rechazo es por versión (no por secciones) y el archivo queda intacto.
+    /// RF-2: un preset 1.0 se rechaza nombrando el archivo, la versión y la acción.
+    /// El fixture se genera en un directorio temporal (el repo no versiona presets)
+    /// y el rechazo es por versión (no por secciones); el archivo queda intacto.
     void preset1_0_seRechazaConArchivoVersionYaccion()
     {
-        const QString ruta = QFINDTESTDATA("../data/preset-1.0.json");
-        QVERIFY2(!ruta.isEmpty(),
-                 "no se encontró el fixture versionado test/data/preset-1.0.json");
+        QTemporaryDir dir;
+        QVERIFY2(dir.isValid(), "no se pudo crear el directorio temporal");
+        const QString ruta = dir.filePath(QStringLiteral("preset-1.0.json"));
+
+        QFile archivo(ruta);
+        QVERIFY2(archivo.open(QIODevice::WriteOnly | QIODevice::Truncate),
+                 qPrintable(archivo.errorString()));
+        archivo.write(QByteArrayLiteral("{\n  \"version\": \"1.0\"\n}\n"));
+        archivo.close();
 
         const QByteArray antes = leerBytes(ruta);
         QVERIFY(!antes.isEmpty());

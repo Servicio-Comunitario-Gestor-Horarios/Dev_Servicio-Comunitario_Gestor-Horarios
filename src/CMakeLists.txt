@@ -41,8 +41,9 @@ if(BUILD_BACKEND)
     # de `backend`; solo existe cuando hay persistencia (BUILD_BACKEND=ON).
     add_subdirectory(datos)
 
-    # Datos de prueba del centro (Plan 31059) — requiere `datos`.
-    if(BUILD_SEED)
+    # Seed del centro como fixture de tests: no se distribuye ni se ejecuta
+    # contra la base de la aplicación. Solo existe cuando se compilan los tests.
+    if(BUILD_TESTING)
         add_subdirectory(seed)
     endif()
 
