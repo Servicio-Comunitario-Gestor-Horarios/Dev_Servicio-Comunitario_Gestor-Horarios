@@ -15,6 +15,7 @@
 
 class TeacherScheduleDialog;
 class StudentScheduleDialog;
+class NucleoDatos;
 
 class ScheduleVisualizationWidget : public QWidget
 {
@@ -22,9 +23,15 @@ class ScheduleVisualizationWidget : public QWidget
 public:
     explicit ScheduleVisualizationWidget(QWidget *parent = nullptr);
     void setClient(InternalClient* client);
+    /// Núcleo de datos para validar disponibilidad y tipo de aula al editar.
+    void setNucleoDatos(NucleoDatos* nucleo);
 
     /// Directorio donde viven los horarios (AppData/.../schedules).
     QString schedulesDirectory() const { return m_schedulesDir; }
+
+    /// Archivo del horario cargado; vacío si vino del backend sin archivo.
+    void setCurrentSchedulePath(const QString& ruta) { m_currentSchedulePath = ruta; }
+    QString currentSchedulePath() const { return m_currentSchedulePath; }
 
     /// Carga en memoria un horario en formato de visualización ("teachers"
     /// y/o "years") y habilita los botones de vista. No abre diálogos.
@@ -51,8 +58,10 @@ private:
     QPushButton* m_btnLoadSchedule = nullptr;
     QPushButton* m_btnExportExcel = nullptr;
     InternalClient* m_client = nullptr;
+    NucleoDatos* m_nucleo = nullptr;
     QJsonObject m_pendingRequest;
     QString m_schedulesDir;
+    QString m_currentSchedulePath;
 
     // Datos cargados
     QJsonObject m_loadedTeacherSchedules;

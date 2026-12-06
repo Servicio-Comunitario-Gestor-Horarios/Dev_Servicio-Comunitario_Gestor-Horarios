@@ -232,7 +232,19 @@ inline QVector<Conflict> findConflicts(const QJsonObject& root, const Ref& self,
     QVector<Conflict> out;
     if (incoming.isEmpty()) return out;
 
-    for (const Ref& r : allRefs(root)) {
+    const QVector<Ref> refs = allRefs(root);
+    // Las secciones son la fuente canónica: la copia del docente no debe contar
+    // como un choque de la misma clase. Si el documento no tiene secciones, se
+    // conserva el comportamiento anterior.
+    bool haySecciones = false;
+    for (const Ref& r : refs)
+        if (r.kind == OwnerKind::Section) {
+            haySecciones = true;
+            break;
+        }
+
+    for (const Ref& r : refs) {
+        if (haySecciones && r.kind != OwnerKind::Section) continue;
         if (sameRef(r, self)) continue;
         const Block b = getBlock(scheduleOf(root, r), day, slot);
         if (b.isEmpty()) continue;

@@ -49,6 +49,7 @@ set(FRONTEND_HEADERS
 				src/dialogs/schedule_grid_dialog.hpp
 				src/dialogs/schedule_model.hpp
 				src/dialogs/schedule_editing.hpp
+				src/dialogs/schedule_block_dialog.hpp
 				src/dialogs/schedule_theme.hpp
 				src/forms/settings_dialog.hpp
 				src/views/schedule_generation_widget.hpp

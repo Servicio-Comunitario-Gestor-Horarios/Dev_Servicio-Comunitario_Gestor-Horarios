@@ -22,9 +22,12 @@
 #include <QJsonObject>
 #include <QPoint>
 #include <QString>
+#include <QVector>
 
+#include "schedule_editing.hpp"
 #include "schedule_model.hpp"
 
+class NucleoDatos;
 class QLabel;
 class QFrame;
 class QScrollArea;
@@ -33,6 +36,7 @@ class QVBoxLayout;
 class QTimer;
 class QWidget;
 class QMouseEvent;
+class QPushButton;
 
 class ScheduleGridDialog : public QDialog
 {
@@ -45,6 +49,8 @@ public:
 signals:
     /** Emite el documento completo (teachers + years) tras una edición. */
     void scheduleModified(const QJsonObject& updatedData);
+    /** Emite el documento y la ruta después de guardarlo en disco. */
+    void scheduleSaved(const QJsonObject& updatedData, const QString& ruta);
 
 public:
     /**
@@ -56,9 +62,16 @@ public:
      */
     void moveBlock(int fromDay, int fromSlot, int toDay, int toSlot);
 
+    /// Catálogos de la base para validar disponibilidad y tipo de aula.
+    void setNucleoDatos(NucleoDatos* nucleo);
+    /// Archivo JSON del horario; vacío si el documento no vino de disco.
+    void setArchivo(const QString& ruta);
+    QString archivo() const { return m_rutaArchivo; }
+
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    void reject() override;
 
     // Utilidades para las subclases
     QWidget* buildGridCard(QWidget* parent);
@@ -90,6 +103,23 @@ private:
                             int span, const QString& rangoHoras);
     void    startDrag(QFrame* cell, const QPoint& pos);
 
+    // ─── Edición manual ───────────────────────────────────────────────────
+    QWidget* buildEditBar(QWidget* parent);
+    void     actualizarBarraEdicion();
+    void     actualizarConflictos();
+    ScheduleEditing::Catalogos catalogos() const;
+    QVector<ScheduleEditing::Conflicto> conflictosEn(const QString& seccion,
+                                                     int day, int slot) const;
+    void     agregarClase();
+    void     editarClase();
+    void     eliminarClase();
+    void     abrirEditor(int day, int slot);
+    void     deshacer();
+    void     empujarDeshacer();
+    bool     guardarCambios();
+    void     aplicarPlan(const ScheduleEditing::Plan& plan);
+    bool     documentoModificado() const { return m_data != m_ultimoGuardado; }
+
     /** Programa un recálculo de la rejilla cuando cambia el tamaño visible. */
     void scheduleSizeRebuild();
     /** Reconstruye la rejilla solo si el tamaño de las celdas debe cambiar. */
@@ -118,4 +148,24 @@ private:
     QFrame* m_pressCell = nullptr;
     bool    m_maybeDrag = false;
     bool    m_entranceDone = false;
+
+    // ─── Edición manual ───────────────────────────────────────────────────
+    NucleoDatos* m_nucleo = nullptr;
+    QString      m_rutaArchivo;
+    QJsonObject  m_ultimoGuardado;
+    QVector<QJsonObject> m_deshacer;
+    bool         m_respaldoHecho = false;
+    int          m_seleccionDia = 0;
+    int          m_seleccionSlot = 0;
+    bool         m_conflictosDirty = true;
+    QVector<ScheduleEditing::Conflicto> m_conflictos;
+    mutable ScheduleEditing::Catalogos m_catalogosCache;
+    mutable bool m_catalogosValidos = false;
+
+    QPushButton* m_btnAgregar = nullptr;
+    QPushButton* m_btnEditar = nullptr;
+    QPushButton* m_btnEliminar = nullptr;
+    QPushButton* m_btnDeshacer = nullptr;
+    QPushButton* m_btnGuardar = nullptr;
+    QLabel*      m_lblEstado = nullptr;
 };

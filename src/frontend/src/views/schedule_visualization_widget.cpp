@@ -212,6 +212,11 @@ void ScheduleVisualizationWidget::setClient(InternalClient* client)
     }
 }
 
+void ScheduleVisualizationWidget::setNucleoDatos(NucleoDatos* nucleo)
+{
+    m_nucleo = nucleo;
+}
+
 void ScheduleVisualizationWidget::onTeacherSchedulesClicked()
 {
     if (!m_hasLoadedData || !m_loadedTeacherSchedules.contains("teachers")) {
@@ -269,6 +274,7 @@ void ScheduleVisualizationWidget::onLoadScheduleClicked()
     // Guardar los datos cargados
     QJsonObject obj = doc.object();
     loadSchedules(obj);
+    m_currentSchedulePath = filePath;
 
     if (!m_hasLoadedData) {
         ScheduleTheme::showStyledMessage(this, "Error",
@@ -337,13 +343,21 @@ void ScheduleVisualizationWidget::showTeacherSchedules(const QJsonObject& data)
     TeacherScheduleDialog* dialog = new TeacherScheduleDialog(data, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowModality(Qt::ApplicationModal);
+    dialog->setNucleoDatos(m_nucleo);
+    dialog->setArchivo(m_currentSchedulePath);
 
     connect(dialog, &TeacherScheduleDialog::scheduleModified, [this](const QJsonObject& updatedData) {
-        qDebug() << "Horario de profesor modificado, enviar al backend:" << updatedData;
         // La edición puede afectar tanto a docentes como a secciones (intercambios).
         m_loadedTeacherSchedules = updatedData;
         m_loadedStudentSchedules = updatedData;
     });
+
+    connect(dialog, &ScheduleGridDialog::scheduleSaved,
+            [this](const QJsonObject& updatedData, const QString& ruta) {
+                m_loadedTeacherSchedules = updatedData;
+                m_loadedStudentSchedules = updatedData;
+                m_currentSchedulePath = ruta;
+            });
 
     // La ventana principal se oculta mientras se consulta el horario y vuelve a
     // mostrarse al cerrar el diálogo; el horario ocupa toda la pantalla. Se
@@ -369,13 +383,21 @@ void ScheduleVisualizationWidget::showStudentSchedules(const QJsonObject& data)
     StudentScheduleDialog* dialog = new StudentScheduleDialog(data, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowModality(Qt::ApplicationModal);
+    dialog->setNucleoDatos(m_nucleo);
+    dialog->setArchivo(m_currentSchedulePath);
 
     connect(dialog, &StudentScheduleDialog::scheduleModified, [this](const QJsonObject& updatedData) {
-        qDebug() << "Horario de estudiante modificado, enviar al backend:" << updatedData;
         // La edición puede afectar tanto a secciones como a docentes (intercambios).
         m_loadedTeacherSchedules = updatedData;
         m_loadedStudentSchedules = updatedData;
     });
+
+    connect(dialog, &ScheduleGridDialog::scheduleSaved,
+            [this](const QJsonObject& updatedData, const QString& ruta) {
+                m_loadedTeacherSchedules = updatedData;
+                m_loadedStudentSchedules = updatedData;
+                m_currentSchedulePath = ruta;
+            });
 
     // La ventana principal se oculta mientras se consulta el horario y vuelve a
     // mostrarse al cerrar el diálogo; el horario ocupa toda la pantalla. Se
@@ -399,6 +421,7 @@ void ScheduleVisualizationWidget::showStudentSchedules(const QJsonObject& data)
 void ScheduleVisualizationWidget::loadSchedules(const QJsonObject& datos)
 {
     m_hasLoadedData = false;
+    m_currentSchedulePath.clear();
     m_loadedTeacherSchedules = QJsonObject();
     m_loadedStudentSchedules = QJsonObject();
 

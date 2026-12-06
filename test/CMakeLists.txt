@@ -256,6 +256,19 @@ if(TARGET frontend AND TARGET backend)
 	target_include_directories(test_horario_archivo PRIVATE
 					${CMAKE_SOURCE_DIR}/src/frontend/src)
 
+	# Editor de clase: validación en vivo y habilitación de Guardar.
+	add_qtest(test_schedule_block_dialog frontend/test_schedule_block_dialog.cpp
+					frontend Qt6::Widgets)
+	target_include_directories(test_schedule_block_dialog PRIVATE
+					${CMAKE_SOURCE_DIR}/src/frontend/src)
+
+	# Integración de la edición: mover desde docente, sincronizar y guardar.
+	add_qtest(test_schedule_editor_integration
+					frontend/test_schedule_editor_integration.cpp
+					frontend Qt6::Widgets)
+	target_include_directories(test_schedule_editor_integration PRIVATE
+					${CMAKE_SOURCE_DIR}/src/frontend/src)
+
 	# Selectores de la vista de generación (años como desplegable múltiple y
 	# materias suplentes en rejilla) y los ajustes visuales de sus tablas.
 	if(TARGET seed)

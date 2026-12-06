@@ -57,6 +57,9 @@ void MainWindow::setNucleoDatos(NucleoDatos* nucleo)
     if (m_generationWidget) {
         m_generationWidget->setNucleoDatos(nucleo);
     }
+    if (m_scheduleVisualizationWidget) {
+        m_scheduleVisualizationWidget->setNucleoDatos(nucleo);
+    }
 }
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
@@ -98,9 +101,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
         // Al generar un horario, cargarlo en la sección de visualización y
         // llevar al usuario allí para revisarlo/editarlo.
         connect(m_generationWidget, &ScheduleGenerationWidget::horarioGenerado,
-                this, [this](const QJsonObject& datos, const QString&) {
+                this, [this](const QJsonObject& datos, const QString& ruta) {
                     if (m_scheduleVisualizationWidget) {
                         m_scheduleVisualizationWidget->loadSchedules(datos);
+                        m_scheduleVisualizationWidget->setCurrentSchedulePath(ruta);
                     }
                     mostrarVisualizacion();
                 });
