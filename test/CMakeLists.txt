@@ -206,6 +206,12 @@ if(TARGET frontend AND TARGET backend)
 	target_include_directories(test_turno_visual PRIVATE
 					${CMAKE_SOURCE_DIR}/src/frontend/src)
 
+	# Widget de línea de tiempo: pintado de un turno válido y de un estado vacío.
+	add_qtest(test_turno_timeline frontend/test_turno_timeline.cpp
+					frontend Qt6::Widgets)
+	target_include_directories(test_turno_timeline PRIVATE
+					${CMAKE_SOURCE_DIR}/src/frontend/src)
+
 	# La rejilla dirigida por datos (turnos, recesos y bloques de varias franjas)
 	# es lógica pura del modelo de la visualización.
 	add_qtest(test_cuadricula_horario frontend/test_cuadricula_horario.cpp frontend)

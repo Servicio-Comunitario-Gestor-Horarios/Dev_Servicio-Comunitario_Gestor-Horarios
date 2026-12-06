@@ -53,6 +53,7 @@ set(FRONTEND_HEADERS
 				src/views/schedule_generation_widget.hpp
 				src/widgets/combo_multiple.hpp
 				src/widgets/selector_materias.hpp
+				src/widgets/turno_timeline_widget.hpp
 				src/services/generacion_tipos.hpp
 				src/services/turno_visual.hpp
 				src/services/exportador_horarios_excel.hpp
