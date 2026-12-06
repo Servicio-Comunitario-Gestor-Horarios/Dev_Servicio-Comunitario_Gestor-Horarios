@@ -71,6 +71,39 @@ private slots:
         QCOMPARE(tabla->item(0, 3)->text(), QStringLiteral("5"));
     }
 
+    void dias_mantienenElTramoContiguoDesdeLunes()
+    {
+        SettingsDialog dialogo;
+        const auto check = [&dialogo](int dia) {
+            return dialogo.findChild<QCheckBox*>(
+                QStringLiteral("DiaCheck%1").arg(dia));
+        };
+
+        // Por defecto, Lunes–Viernes.
+        for (int dia = 1; dia <= 5; ++dia)
+            QVERIFY2(check(dia)->isChecked(), qPrintable(QString::number(dia)));
+        QVERIFY(!check(6)->isChecked());
+
+        // Desmarcar el miércoles arrastra jueves y viernes.
+        check(3)->setChecked(false);
+        QVERIFY(check(1)->isChecked());
+        QVERIFY(check(2)->isChecked());
+        QVERIFY(!check(3)->isChecked());
+        QVERIFY(!check(4)->isChecked());
+        QVERIFY(!check(5)->isChecked());
+
+        // Marcar el viernes vuelve a completar el tramo.
+        check(5)->setChecked(true);
+        for (int dia = 1; dia <= 5; ++dia)
+            QVERIFY(check(dia)->isChecked());
+        QVERIFY(!check(6)->isChecked());
+
+        // No se permite dejar la semana vacía: lunes se vuelve a marcar.
+        check(1)->setChecked(false);
+        QVERIFY(check(1)->isChecked());
+        QVERIFY(!check(2)->isChecked());
+    }
+
     void dias_reflejanLaPreferenciaGuardada()
     {
         {
