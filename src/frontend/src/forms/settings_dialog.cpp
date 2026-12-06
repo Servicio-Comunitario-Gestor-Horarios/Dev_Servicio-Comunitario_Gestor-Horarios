@@ -498,6 +498,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
                                      QStringLiteral("Vie"), QStringLiteral("Sáb")};
     for (int i = 0; i < PreferenciasGeneracion::kDiasMaximo; ++i) {
         m_checksDias[i] = new QCheckBox(nombresDias[i], diasWidget);
+        m_checksDias[i]->setObjectName(QStringLiteral("DiaCheck%1").arg(i + 1));
         m_checksDias[i]->setCursor(Qt::PointingHandCursor);
         diasLayout->addWidget(m_checksDias[i]);
         connect(m_checksDias[i], &QCheckBox::toggled, this,
@@ -662,6 +663,7 @@ QWidget* SettingsDialog::crearTabTurnos()
     layout->addWidget(ayuda);
 
     m_tablaTurnos = new QTableWidget(0, 5, tab);
+    m_tablaTurnos->setObjectName(QStringLiteral("TurnosTable"));
     m_tablaTurnos->setHorizontalHeaderLabels(
         {QStringLiteral("Turno"), QStringLiteral("Inicio"), QStringLiteral("Fin"),
          QStringLiteral("Franjas"), QStringLiteral("Eventos")});

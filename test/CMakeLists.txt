@@ -223,6 +223,12 @@ if(TARGET frontend AND TARGET backend)
 	target_include_directories(test_gestion_cursos_dialog PRIVATE
 					${CMAKE_SOURCE_DIR}/src/frontend/src)
 
+	# Configuración: pestaña de turnos y checkboxes de días (Lunes–Sábado).
+	add_qtest(test_settings_dialog frontend/test_settings_dialog.cpp
+					frontend Qt6::Sql Qt6::Widgets)
+	target_include_directories(test_settings_dialog PRIVATE
+					${CMAKE_SOURCE_DIR}/src/frontend/src)
+
 	# Selectores de la vista de generación (años como desplegable múltiple y
 	# materias suplentes en rejilla) y los ajustes visuales de sus tablas.
 	if(TARGET seed)

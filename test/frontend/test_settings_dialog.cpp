@@ -1,0 +1,99 @@
+#include <QCheckBox>
+#include <QSettings>
+#include <QTableWidget>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <memory>
+
+#include <backend/database/DatabaseManager.hpp>
+#include <backend/services/NucleoDatos.hpp>
+
+#include "forms/settings_dialog.hpp"
+
+/// Humo de la ventana de Configuración: la pestaña de turnos refleja la base y
+/// los checkboxes de días reflejan `generacion/dias` (1..6, sin domingo).
+class TestSettingsDialog : public QObject
+{
+    Q_OBJECT
+
+private:
+    std::unique_ptr<QTemporaryDir> m_settingsDir;
+    std::unique_ptr<QTemporaryDir> m_dbDir;
+    std::unique_ptr<DatabaseManager> m_db;
+    std::unique_ptr<NucleoDatos> m_nucleo;
+
+private slots:
+    void initTestCase()
+    {
+        // Aísla QSettings del registro del usuario.
+        m_settingsDir.reset(new QTemporaryDir());
+        QVERIFY(m_settingsDir->isValid());
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                           m_settingsDir->path());
+    }
+
+    void init()
+    {
+        m_dbDir.reset(new QTemporaryDir());
+        QVERIFY(m_dbDir->isValid());
+        m_db.reset(new DatabaseManager());
+        QVERIFY(m_db->initialize(m_dbDir->filePath(QStringLiteral("config.db"))));
+        m_nucleo.reset(new NucleoDatos(m_db->database()));
+    }
+
+    void cleanup()
+    {
+        m_nucleo.reset();
+        m_db->close();
+        m_db.reset();
+        m_dbDir.reset();
+    }
+
+    void cargaLosTurnosEnLaTabla()
+    {
+        QVERIFY(m_nucleo->crearTurno(QStringLiteral("Mañana"), QTime(7, 0),
+                                     QTime(12, 0), 5)
+                    .ok);
+        QVERIFY(m_nucleo->crearTurno(QStringLiteral("Tarde"), QTime(13, 0),
+                                     QTime(18, 0), 5)
+                    .ok);
+
+        SettingsDialog dialogo;
+        dialogo.setNucleoDatos(m_nucleo.get());
+
+        auto* tabla = dialogo.findChild<QTableWidget*>(QStringLiteral("TurnosTable"));
+        QVERIFY(tabla);
+        QCOMPARE(tabla->rowCount(), 2);
+        QCOMPARE(tabla->item(0, 0)->text(), QStringLiteral("Mañana"));
+        QCOMPARE(tabla->item(1, 0)->text(), QStringLiteral("Tarde"));
+        QCOMPARE(tabla->item(0, 3)->text(), QStringLiteral("5"));
+    }
+
+    void dias_reflejanLaPreferenciaGuardada()
+    {
+        {
+            QSettings settings(QStringLiteral("LiceoRobertSerra"),
+                               QStringLiteral("GestorHorarios"));
+            settings.setValue(QStringLiteral("generacion/dias"), 4);
+            settings.sync();
+        }
+
+        SettingsDialog dialogo;
+        for (int dia = 1; dia <= 6; ++dia) {
+            auto* check = dialogo.findChild<QCheckBox*>(
+                QStringLiteral("DiaCheck%1").arg(dia));
+            QVERIFY2(check, qPrintable(QStringLiteral("falta DiaCheck%1").arg(dia)));
+            QCOMPARE(check->isChecked(), dia <= 4);
+        }
+
+        QSettings settings(QStringLiteral("LiceoRobertSerra"),
+                           QStringLiteral("GestorHorarios"));
+        settings.remove(QStringLiteral("generacion/dias"));
+        settings.sync();
+    }
+};
+
+QTEST_MAIN(TestSettingsDialog)
+#include "test_settings_dialog.moc"
