@@ -19,6 +19,9 @@
 #include <QTime>
 #include <QVector>
 
+#include "backend/data/franja_horaria.hpp"
+#include "backend/services/ServicioPreferencias.hpp"
+
 class NucleoDatos;
 class InternalClient;
 class QTabWidget;
@@ -34,6 +37,11 @@ public:
     void setNucleoDatos(NucleoDatos* nucleo);
     void setClient(InternalClient* client);
     void actualizarTema(bool modoOscuro);
+
+    /// Reconstruye la rejilla con la configuración vigente (días, turnos y
+    /// duración) y recarga el docente seleccionado. Si hay cambios sin guardar,
+    /// pide confirmación antes de descartarlos.
+    void recargarConfiguracion();
 
 public slots:
     void cargarDocentes();
@@ -103,8 +111,14 @@ private:
     QVector<FilaRejilla> m_filas;
     QString m_cedulaActual;
     int m_filaActual = -1;
+    int m_numDias = 5;
     bool m_gridConstruida = false;
     bool m_isDark = false;
+
+    /// Franjas y preferencias tal como estaban al abrir la ficha. Se conservan
+    /// al guardar para no borrar los días que la rejilla no muestra.
+    QVector<FranjaHoraria> m_disponibilidadOriginal;
+    QVector<PreferenciaDTO> m_preferenciasOriginal;
 
     QSet<int> m_noDisponible;
     QSet<int> m_noDisponibleOriginal;

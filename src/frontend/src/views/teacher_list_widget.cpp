@@ -12,6 +12,8 @@
 
 #include "../forms/teacher_form_dialog.hpp"
 #include "backend/services/NucleoDatos.hpp"
+#include "dialogs/schedule_model.hpp"
+#include "frontend/preferencias_generacion.hpp"
 #include "services/preferencias_docente_ui.hpp"
 #include "widgets/selector_materias.hpp"
 
@@ -30,18 +32,20 @@
 
 namespace {
 
-constexpr int kNumDias = 5;
-
 /// Clave estable de una celda dentro de los conjuntos de estado.
 int claveCelda(int fila, int columna)
 {
     return fila * 100 + columna;
 }
 
-QStringList diasLaborables()
+/// Cabeceras de las columnas: los primeros `numDias` días, de lunes a sábado.
+QStringList diasPlanificados(int numDias)
 {
-    return {QStringLiteral("Lunes"), QStringLiteral("Martes"), QStringLiteral("Miércoles"),
-            QStringLiteral("Jueves"), QStringLiteral("Viernes")};
+    const QStringList todos = ScheduleModel::dayNames();
+    QStringList dias;
+    for (int i = 0; i < numDias && i < PreferenciasGeneracion::kDiasMaximo; ++i)
+        dias << todos[i];
+    return dias;
 }
 
 QStringList nombresDe(const QVector<MateriaAsignadaDTO>& materias)
@@ -136,6 +140,7 @@ bool franjaCubre(const FranjaHoraria& franja, int dia, const QTime& inicio, cons
 
 TeacherListWidget::TeacherListWidget(QWidget* parent)
     : QWidget(parent)
+    , m_numDias(PreferenciasGeneracion::dias())
 {
     setupUi();
 }
@@ -153,6 +158,22 @@ void TeacherListWidget::setNucleoDatos(NucleoDatos* nucleo)
     construirRejillas();
     limpiarPanelDocente();
     cargarDocentes();
+}
+
+void TeacherListWidget::recargarConfiguracion()
+{
+    if (!m_nucleo)
+        return;
+
+    // No se descartan cambios del docente sin avisar.
+    if (!m_cedulaActual.isEmpty() && tieneCambios() && !pedirConfirmacionCambios())
+        return;
+
+    construirRejillas();
+    if (m_cedulaActual.isEmpty())
+        limpiarPanelDocente();
+    else
+        cargarDocenteActual();
 }
 
 void TeacherListWidget::setupUi()
@@ -222,7 +243,8 @@ void TeacherListWidget::setupUi()
     rightPanel->setObjectName(QStringLiteral("TeacherRightPanel"));
     // Minimo holgado pero no rigido: 520 px impedia encajar la vista en
     // portatiles y en pantallas con escalado.
-    rightPanel->setMinimumWidth(340);
+    // Espacio para seis columnas (lunes–sábado) sin scroll horizontal.
+    rightPanel->setMinimumWidth(460);
     rightPanel->setMaximumWidth(640);
 
     auto* rightLayout = new QVBoxLayout(rightPanel);
@@ -261,9 +283,9 @@ void TeacherListWidget::setupUi()
     accionesDisp->addStretch();
     layDisp->addLayout(accionesDisp);
 
-    m_gridDisponibilidad = new QTableWidget(0, kNumDias, pageDisp);
+    m_gridDisponibilidad = new QTableWidget(0, m_numDias, pageDisp);
     m_gridDisponibilidad->setObjectName(QStringLiteral("AvailabilityGrid"));
-    m_gridDisponibilidad->setHorizontalHeaderLabels(diasLaborables());
+    m_gridDisponibilidad->setHorizontalHeaderLabels(diasPlanificados(m_numDias));
     m_gridDisponibilidad->verticalHeader()->setMinimumWidth(110);
     m_gridDisponibilidad->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
     m_gridDisponibilidad->verticalHeader()->setDefaultSectionSize(28);
@@ -317,9 +339,9 @@ void TeacherListWidget::setupUi()
     ayudaPref->setWordWrap(true);
     layPref->addWidget(ayudaPref);
 
-    m_gridPreferencias = new QTableWidget(0, kNumDias, pagePref);
+    m_gridPreferencias = new QTableWidget(0, m_numDias, pagePref);
     m_gridPreferencias->setObjectName(QStringLiteral("PreferencesGrid"));
-    m_gridPreferencias->setHorizontalHeaderLabels(diasLaborables());
+    m_gridPreferencias->setHorizontalHeaderLabels(diasPlanificados(m_numDias));
     m_gridPreferencias->verticalHeader()->setMinimumWidth(110);
     m_gridPreferencias->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
     m_gridPreferencias->verticalHeader()->setDefaultSectionSize(28);
@@ -463,6 +485,7 @@ void TeacherListWidget::construirRejillas()
 {
     m_filas.clear();
     m_gridConstruida = false;
+    m_numDias = PreferenciasGeneracion::dias();
 
     if (!m_gridDisponibilidad || !m_gridPreferencias)
         return;
@@ -549,10 +572,12 @@ void TeacherListWidget::construirRejillas()
         etiquetas << fila.etiqueta;
 
     for (QTableWidget* grid : {m_gridDisponibilidad, m_gridPreferencias}) {
+        grid->setColumnCount(m_numDias);
+        grid->setHorizontalHeaderLabels(diasPlanificados(m_numDias));
         grid->setRowCount(m_filas.size());
         grid->setVerticalHeaderLabels(etiquetas);
         for (int r = 0; r < m_filas.size(); ++r) {
-            for (int c = 0; c < kNumDias; ++c) {
+            for (int c = 0; c < m_numDias; ++c) {
                 if (!grid->item(r, c))
                     grid->setItem(r, c, new QTableWidgetItem);
             }
@@ -714,6 +739,11 @@ void TeacherListWidget::cargarDocenteActual()
     const ProfesorDTO& profe = resultado.valor;
     m_detalleNombre->setText(profe.nombre);
 
+    m_disponibilidadOriginal.clear();
+    for (const DisponibilidadDTO& disp : profe.disponibilidad)
+        m_disponibilidadOriginal.append(disp.franja);
+    m_preferenciasOriginal = profe.preferencias;
+
     m_noDisponible.clear();
     m_preferidas.clear();
     m_evitadas.clear();
@@ -722,7 +752,7 @@ void TeacherListWidget::cargarDocenteActual()
         if (m_filas[r].receso)
             continue;
 
-        for (int c = 0; c < kNumDias; ++c) {
+        for (int c = 0; c < m_numDias; ++c) {
             const int dia = c + 1;
             bool disponible = false;
             for (const DisponibilidadDTO& disp : profe.disponibilidad) {
@@ -784,7 +814,7 @@ void TeacherListWidget::repintarRejillas()
     const QColor receso = colorReceso(m_isDark);
 
     for (int r = 0; r < m_filas.size(); ++r) {
-        for (int c = 0; c < kNumDias; ++c) {
+        for (int c = 0; c < m_numDias; ++c) {
             auto* itemDisp = m_gridDisponibilidad->item(r, c);
             auto* itemPref = m_gridPreferencias->item(r, c);
             if (!itemDisp || !itemPref)
@@ -1155,7 +1185,7 @@ void TeacherListWidget::guardarCambios()
 
     // Disponibilidad: todos los bloques verdes, fusionando bloques contiguos por día.
     QVector<FranjaHoraria> disponibilidad;
-    for (int columna = 0; columna < kNumDias; ++columna) {
+    for (int columna = 0; columna < m_numDias; ++columna) {
         bool abierto = false;
         QTime inicio;
         QTime fin;
@@ -1189,12 +1219,18 @@ void TeacherListWidget::guardarCambios()
             disponibilidad.append(FranjaHoraria{columna + 1, inicio, fin});
     }
 
+    // Conserva los días que la rejilla no muestra (p. ej. si se planifican
+    // menos días): guardar no debe borrar su disponibilidad.
+    for (const FranjaHoraria& franja : m_disponibilidadOriginal)
+        if (franja.dia > m_numDias)
+            disponibilidad.append(franja);
+
     QVector<PreferenciaDTO> preferencias;
     for (int fila = 0; fila < m_filas.size(); ++fila) {
         if (m_filas[fila].receso)
             continue;
 
-        for (int columna = 0; columna < kNumDias; ++columna) {
+        for (int columna = 0; columna < m_numDias; ++columna) {
             if (m_noDisponible.contains(claveCelda(fila, columna)))
                 continue;
 
@@ -1213,6 +1249,12 @@ void TeacherListWidget::guardarCambios()
             preferencias.append(dto);
         }
     }
+
+    // Misma regla que la disponibilidad: las preferencias de días ocultos se
+    // conservan tal cual.
+    for (const PreferenciaDTO& preferencia : m_preferenciasOriginal)
+        if (preferencia.franja.dia > m_numDias)
+            preferencias.append(preferencia);
 
     QString error;
     const bool ok = m_nucleo->guardarFichaDocente(

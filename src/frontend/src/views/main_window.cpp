@@ -456,5 +456,10 @@ void MainWindow::abrirConfiguracion() {
         if (auto generacion =
                 qobject_cast<ScheduleGenerationWidget*>(m_contenedorVistas->widget(4)))
             generacion->recargarConfiguracionAvanzada();
+
+        // La rejilla docente depende de los días, los turnos y la duración.
+        if (auto docentes =
+                qobject_cast<TeacherListWidget*>(m_contenedorVistas->widget(1)))
+            docentes->recargarConfiguracion();
     }
 }
