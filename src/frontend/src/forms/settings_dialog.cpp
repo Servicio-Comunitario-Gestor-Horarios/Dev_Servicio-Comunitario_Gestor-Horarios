@@ -680,8 +680,8 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
     m_checkAulaFija->setChecked(true);
 
     form->addRow("Duración de la hora académica (bloque)", m_spinDuracion);
-    form->addRow(diasWidget);
     form->addRow("Año máximo permitido", m_comboMaxAnios);
+    form->addRow(diasWidget);
     form->addRow(QString(), m_checkAulaFija);
 
     avanzadoLayout->addLayout(form);
