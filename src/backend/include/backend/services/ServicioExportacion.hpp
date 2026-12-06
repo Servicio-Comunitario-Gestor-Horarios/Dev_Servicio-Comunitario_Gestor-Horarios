@@ -56,7 +56,7 @@ private:
     static QString escaparCsv(const QString& campo);
 
     /**
-     * @brief Retorna la representación en texto del día según el índice (0 = Lunes, ..., 4 = Viernes).
+     * @brief Retorna la representación en texto del día según el índice (0 = Lunes, ..., 5 = Sábado).
      */
     static QString obtenerNombreDia(int dia);
 };

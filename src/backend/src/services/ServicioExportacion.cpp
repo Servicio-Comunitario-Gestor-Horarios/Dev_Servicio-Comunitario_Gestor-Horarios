@@ -1,8 +1,59 @@
 #include "backend/services/ServicioExportacion.hpp"
 #include <QMap>
 #include <QStringList>
+#include <algorithm>
 
 namespace backend::services {
+
+namespace {
+
+/// Días de la semana declarados por la generación (1..6). Sin dimensión válida
+/// se conserva el comportamiento histórico de cinco días.
+int numDiasDe(const SolverConfig& config)
+{
+    if (config.dimensiones.num_dias <= 0)
+        return 5;
+    return qBound(1, config.dimensiones.num_dias, 6);
+}
+
+/// Slots absolutos de un turno. Si el turno no está declarado en la
+/// configuración, se usa todo el día como respaldo.
+QVector<int> slotsDelTurno(const SolverConfig& config, const QString& turno)
+{
+    for (const TurnoConfig& t : config.turnos.turnos)
+        if (t.nombre == turno && !t.slot.isEmpty())
+            return t.slot;
+
+    QVector<int> todos;
+    for (int slot = 0; slot < config.dimensiones.num_slots_dia; ++slot)
+        todos.append(slot);
+    if (todos.isEmpty())
+        for (int slot = 0; slot <= 5; ++slot)
+            todos.append(slot);
+    return todos;
+}
+
+/// Unión ordenada de los slots de todos los turnos (o del día completo si no
+/// hay turnos declarados).
+QVector<int> todosLosSlots(const SolverConfig& config)
+{
+    QVector<int> todos;
+    for (const TurnoConfig& t : config.turnos.turnos)
+        for (int slot : t.slot)
+            if (!todos.contains(slot))
+                todos.append(slot);
+    std::sort(todos.begin(), todos.end());
+
+    if (todos.isEmpty())
+        for (int slot = 0; slot < config.dimensiones.num_slots_dia; ++slot)
+            todos.append(slot);
+    if (todos.isEmpty())
+        for (int slot = 0; slot <= 5; ++slot)
+            todos.append(slot);
+    return todos;
+}
+
+} // namespace
 
 QString ServicioExportacion::escaparCsv(const QString& campo) {
     if (campo.contains(',') || campo.contains('"') || campo.contains('\n') || campo.contains('\r')) {
@@ -14,7 +65,8 @@ QString ServicioExportacion::escaparCsv(const QString& campo) {
 }
 
 QString ServicioExportacion::obtenerNombreDia(int dia) {
-    static const QStringList dias = {"Lunes", "Martes", "Miercoles", "Jueves", "Viernes"};
+    static const QStringList dias = {"Lunes", "Martes", "Miercoles", "Jueves", "Viernes",
+                                     "Sabado"};
     if (dia >= 0 && dia < dias.size()) {
         return dias[dia];
     }
@@ -41,18 +93,13 @@ Resultado<QString> ServicioExportacion::exportarCsvCursos(
         // Encabezado de la sección del curso
         resultadoStr += escaparCsv(QString("Curso: %1 (Turno: %2)").arg(nombreCurso, curso.turno)) + "\n";
 
-        // Determinar slots visibles según turno
-        int inicioSlot = 0;
-        int finSlot = 5;
-        if (curso.turno.trimmed().toLower() == "tarde") {
-            inicioSlot = 6;
-            finSlot = 11;
-        }
+        // Slots visibles: los reales del turno del curso (no un rango fijo).
+        const QVector<int> slotsTurno = slotsDelTurno(config, curso.turno);
 
         // Construir fila de encabezados de slots
         QStringList headers;
         headers << "Dia";
-        for (int slot = inicioSlot; slot <= finSlot; ++slot) {
+        for (int slot : slotsTurno) {
             headers << QString("Slot %1").arg(slot);
         }
         resultadoStr += headers.join(',') + "\n";
@@ -65,12 +112,13 @@ Resultado<QString> ServicioExportacion::exportarCsvCursos(
             }
         }
 
-        // Iterar días laborables (0 al 4: Lunes a Viernes)
-        for (int dia = 0; dia < 5; ++dia) {
+        // Días de la generación: 0 = Lunes … numDias-1 (hasta Sábado).
+        const int numDias = numDiasDe(config);
+        for (int dia = 0; dia < numDias; ++dia) {
             QStringList fila;
             fila << obtenerNombreDia(dia);
 
-            for (int slot = inicioSlot; slot <= finSlot; ++slot) {
+            for (int slot : slotsTurno) {
                 if (asignacionesMapa.contains(dia) && asignacionesMapa[dia].contains(slot)) {
                     const AsignacionOutput& asig = asignacionesMapa[dia][slot];
 
@@ -143,21 +191,23 @@ Resultado<QString> ServicioExportacion::exportarCsvProfesores(
         const QString& nombreProfesor = config.profesores[profIdx].nombre;
         resultadoStr += escaparCsv(QString("Profesor: %1").arg(nombreProfesor)) + "\n";
 
-        // Los profesores cubren el rango completo de slots (0 al 11)
+        // Los profesores cubren todos los slots declarados por los turnos.
+        const QVector<int> slotsDia = todosLosSlots(config);
         QStringList headers;
         headers << "Dia";
-        for (int slot = 0; slot <= 11; ++slot) {
+        for (int slot : slotsDia) {
             headers << QString("Slot %1").arg(slot);
         }
         resultadoStr += headers.join(',') + "\n";
 
         const auto& mapaDias = mapaProfesorAsignaciones[profIdx];
 
-        for (int dia = 0; dia < 5; ++dia) {
+        const int numDias = numDiasDe(config);
+        for (int dia = 0; dia < numDias; ++dia) {
             QStringList fila;
             fila << obtenerNombreDia(dia);
 
-            for (int slot = 0; slot <= 11; ++slot) {
+            for (int slot : slotsDia) {
                 if (mapaDias.contains(dia) && mapaDias[dia].contains(slot)) {
                     fila << escaparCsv(mapaDias[dia][slot]);
                 } else {
