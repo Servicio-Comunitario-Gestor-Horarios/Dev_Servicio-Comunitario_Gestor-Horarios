@@ -56,6 +56,7 @@ set(FRONTEND_HEADERS
 				src/widgets/selector_materias.hpp
 				src/widgets/turno_timeline_widget.hpp
 				src/services/generacion_tipos.hpp
+				src/services/horario_archivo.hpp
 				src/services/turno_visual.hpp
 				src/services/exportador_horarios_excel.hpp
 )
