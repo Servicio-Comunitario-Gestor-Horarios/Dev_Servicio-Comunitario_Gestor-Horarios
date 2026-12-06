@@ -18,6 +18,16 @@ private slots:
         QCOMPARE(PreferenciasGeneracion::normalizarDias(7), 6);
         QCOMPARE(PreferenciasGeneracion::normalizarDias(99), 6);
     }
+
+    void diasContiguos_soloCuentaDesdeLunesSinHuecos()
+    {
+        QCOMPARE(PreferenciasGeneracion::diasContiguos({}), 0);
+        QCOMPARE(PreferenciasGeneracion::diasContiguos({1}), 1);
+        QCOMPARE(PreferenciasGeneracion::diasContiguos({1, 2, 3}), 3);
+        QCOMPARE(PreferenciasGeneracion::diasContiguos({2, 3}), 0);   // falta lunes
+        QCOMPARE(PreferenciasGeneracion::diasContiguos({1, 2, 4}), 2); // hueco
+        QCOMPARE(PreferenciasGeneracion::diasContiguos({1, 2, 3, 4, 5, 6}), 6);
+    }
 };
 
 QTEST_MAIN(TestPreferenciasGeneracion)

@@ -27,9 +27,15 @@ private slots:
 private:
     bool guardarConfiguracionAvanzada();
 
+    /// Ajusta los checkboxes para que los días marcados sean un tramo contiguo
+    /// desde el lunes. `indice` es 0 = lunes … 5 = sábado.
+    void marcarDiasContiguos(int indice, bool marcado);
+    /// Número de días seleccionados (1..6) según los checkboxes.
+    int diasSeleccionados() const;
+
     ToggleSwitch *m_darkModeSwitch;
     QSpinBox *m_spinDuracion = nullptr;
-    QSpinBox *m_spinDias = nullptr;
+    QCheckBox *m_checksDias[6] = {};
     QComboBox *m_comboMaxAnios = nullptr;
     QCheckBox *m_checkAulaFija = nullptr;
 

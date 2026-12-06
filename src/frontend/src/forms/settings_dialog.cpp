@@ -11,8 +11,10 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QStringList>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -113,10 +115,21 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
     m_spinDuracion->setSuffix(" min");
     m_spinDuracion->setValue(35);
 
-    m_spinDias = new QSpinBox(avanzadoTab);
-    m_spinDias->setRange(PreferenciasGeneracion::kDiasMinimo,
-                         PreferenciasGeneracion::kDiasMaximo);
-    m_spinDias->setValue(PreferenciasGeneracion::kDiasDefecto);
+    auto *diasWidget = new QWidget(avanzadoTab);
+    auto *diasLayout = new QHBoxLayout(diasWidget);
+    diasLayout->setContentsMargins(0, 0, 0, 0);
+    diasLayout->setSpacing(10);
+    const QStringList nombresDias = {QStringLiteral("Lun"), QStringLiteral("Mar"),
+                                     QStringLiteral("Mié"), QStringLiteral("Jue"),
+                                     QStringLiteral("Vie"), QStringLiteral("Sáb")};
+    for (int i = 0; i < PreferenciasGeneracion::kDiasMaximo; ++i) {
+        m_checksDias[i] = new QCheckBox(nombresDias[i], diasWidget);
+        m_checksDias[i]->setCursor(Qt::PointingHandCursor);
+        diasLayout->addWidget(m_checksDias[i]);
+        connect(m_checksDias[i], &QCheckBox::toggled, this,
+                [this, i](bool marcado) { marcarDiasContiguos(i, marcado); });
+    }
+    diasLayout->addStretch();
 
     m_comboMaxAnios = new QComboBox(avanzadoTab);
     m_comboMaxAnios->setObjectName(QStringLiteral("maxAniosCombo"));
@@ -132,7 +145,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
     m_checkAulaFija->setChecked(true);
 
     form->addRow("Duración de la hora académica (bloque)", m_spinDuracion);
-    form->addRow("Días a planificar", m_spinDias);
+    form->addRow("Días a planificar", diasWidget);
     form->addRow("Año máximo permitido", m_comboMaxAnios);
     form->addRow(QString(), m_checkAulaFija);
 
@@ -140,9 +153,11 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
 
     QLabel *ayuda = new QLabel(
         "Estos valores se usan al generar el horario y al guardar un preset. "
-        "La duración es global y se comprueba contra la ventana de cada turno; "
-        "las franjas por día se calculan sumando las de los turnos. El año "
-        "máximo limita la creación de cursos en «Años y secciones».",
+        "Los días se marcan como un tramo contiguo desde el lunes y nunca "
+        "incluyen domingo. La duración es global y se comprueba contra la "
+        "ventana de cada turno; las franjas por día se calculan sumando las de "
+        "los turnos. El año máximo limita la creación de cursos en «Años y "
+        "secciones».",
         avanzadoTab);
     ayuda->setWordWrap(true);
     ayuda->setStyleSheet("color: #64748b; font-size: 12px;");
@@ -169,7 +184,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
         if (!guardarConfiguracionAvanzada())
             return;
         settings.setValue("darkMode", m_darkModeSwitch->isChecked());
-        PreferenciasGeneracion::guardarDias(m_spinDias->value());
+        PreferenciasGeneracion::guardarDias(diasSeleccionados());
         settings.setValue("generacion/aulaFija", m_checkAulaFija->isChecked());
         PreferenciasGeneracion::guardarMaxAnios(m_comboMaxAnios->currentData().toInt());
         accept();
@@ -182,7 +197,11 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
     // Días y aula fija son preferencias de la interfaz (QSettings); la duración
     // se lee del núcleo cuando se inyecta con `setNucleoDatos`.
     QSettings settingsUi(kOrganizacion, kAplicacion);
-    m_spinDias->setValue(PreferenciasGeneracion::dias());
+    const int diasIniciales = PreferenciasGeneracion::dias();
+    for (int i = 0; i < PreferenciasGeneracion::kDiasMaximo; ++i) {
+        const QSignalBlocker blocker(m_checksDias[i]);
+        m_checksDias[i]->setChecked(i < diasIniciales);
+    }
     m_checkAulaFija->setChecked(settingsUi.value("generacion/aulaFija", true).toBool());
 
     const int maxAnios = PreferenciasGeneracion::maxAnios();
@@ -241,6 +260,35 @@ bool SettingsDialog::guardarConfiguracionAvanzada() {
         return false;
     }
     return true;
+}
+
+void SettingsDialog::marcarDiasContiguos(int indice, bool marcado)
+{
+    if (indice < 0 || indice >= PreferenciasGeneracion::kDiasMaximo)
+        return;
+
+    for (int i = 0; i < PreferenciasGeneracion::kDiasMaximo; ++i) {
+        const QSignalBlocker blocker(m_checksDias[i]);
+        if (marcado)
+            m_checksDias[i]->setChecked(i <= indice ? true : m_checksDias[i]->isChecked());
+        else
+            m_checksDias[i]->setChecked(i >= indice ? false : m_checksDias[i]->isChecked());
+    }
+
+    // La semana siempre empieza en lunes: no se permite dejarla vacía.
+    if (!m_checksDias[0]->isChecked()) {
+        const QSignalBlocker blocker(m_checksDias[0]);
+        m_checksDias[0]->setChecked(true);
+    }
+}
+
+int SettingsDialog::diasSeleccionados() const
+{
+    int dias = 0;
+    for (int i = 0; i < PreferenciasGeneracion::kDiasMaximo; ++i)
+        if (m_checksDias[i] && m_checksDias[i]->isChecked())
+            dias = i + 1;
+    return dias;
 }
 
 void SettingsDialog::cancelarCambios() {

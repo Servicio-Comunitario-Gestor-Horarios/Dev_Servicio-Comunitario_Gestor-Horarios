@@ -13,6 +13,7 @@
 
 #include <QSettings>
 #include <QString>
+#include <QVector>
 #include <QtGlobal>
 
 namespace PreferenciasGeneracion {
@@ -35,6 +36,16 @@ inline const char* kClaveDias = "generacion/dias";
 inline int normalizarDias(int dias)
 {
     return qBound(kDiasMinimo, dias, kDiasMaximo);
+}
+
+/// Conteo contiguo desde lunes (1..6) a partir de los días marcados. Devuelve
+/// 0 si lunes no está marcado o si hay un hueco antes del último día marcado.
+inline int diasContiguos(const QVector<int>& marcados)
+{
+    int contiguos = 0;
+    while (contiguos < kDiasMaximo && marcados.contains(contiguos + 1))
+        ++contiguos;
+    return contiguos;
 }
 
 /// Días planificados configurados, siempre dentro del rango válido.

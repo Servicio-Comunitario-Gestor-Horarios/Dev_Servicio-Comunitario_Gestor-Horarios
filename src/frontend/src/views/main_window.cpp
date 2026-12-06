@@ -345,6 +345,12 @@ void MainWindow::aplicarTemaGlobal(bool modoOscuro) {
 
             // Cajas de texto y selects en los formularios
             "QLineEdit, QComboBox, QTextEdit, QSpinBox { background-color: #2a2a2a; color: #ffffff; border: 1px solid #444444; border-radius: 6px; padding: 6px; }"
+            "QSpinBox { padding-right: 24px; }"
+            "QSpinBox::up-button, QSpinBox::down-button { subcontrol-origin: padding; border: none; background: #2a2a2a; width: 16px; margin-right: 2px; }"
+            "QSpinBox::up-button { subcontrol-position: top right; margin-top: 2px; }"
+            "QSpinBox::down-button { subcontrol-position: bottom right; margin-bottom: 2px; }"
+            "QSpinBox::up-arrow { width: 0; height: 0; border-left: 3px solid transparent; border-right: 3px solid transparent; border-bottom: 4px solid #ffffff; }"
+            "QSpinBox::down-arrow { width: 0; height: 0; border-left: 3px solid transparent; border-right: 3px solid transparent; border-top: 4px solid #ffffff; }"
             "QLineEdit:focus, QComboBox:focus { border: 1px solid #3b82f6; }"
             // Lista emergente de los desplegables (es una ventana aparte y, sin
             // esto, puede conservar la paleta oscura del sistema con texto oscuro)
@@ -381,6 +387,12 @@ void MainWindow::aplicarTemaGlobal(bool modoOscuro) {
 
             "QFrame, QMenu, QTableWidget, QTableView, QScrollArea, QStackedWidget { background-color: white; color: #334155; border: 1px solid #e0e0e0; border-radius: 8px; }"
             "QLineEdit, QComboBox, QTextEdit, QSpinBox { background-color: white; color: #334155; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px; }"
+            "QSpinBox { padding-right: 24px; }"
+            "QSpinBox::up-button, QSpinBox::down-button { subcontrol-origin: padding; border: none; background: white; width: 16px; margin-right: 2px; }"
+            "QSpinBox::up-button { subcontrol-position: top right; margin-top: 2px; }"
+            "QSpinBox::down-button { subcontrol-position: bottom right; margin-bottom: 2px; }"
+            "QSpinBox::up-arrow { width: 0; height: 0; border-left: 3px solid transparent; border-right: 3px solid transparent; border-bottom: 4px solid #334155; }"
+            "QSpinBox::down-arrow { width: 0; height: 0; border-left: 3px solid transparent; border-right: 3px solid transparent; border-top: 4px solid #334155; }"
             // Lista emergente de los desplegables: fondo blanco y texto oscuro
             // en modo claro, para que la selección siempre sea legible.
             "QComboBox QAbstractItemView { background-color: white; color: #334155; border: 1px solid #cbd5e1; selection-background-color: #dbeafe; selection-color: #0f172a; outline: none; }"
