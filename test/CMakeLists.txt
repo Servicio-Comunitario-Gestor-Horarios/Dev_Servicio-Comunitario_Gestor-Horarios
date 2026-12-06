@@ -198,9 +198,20 @@ if(TARGET frontend AND TARGET backend)
 	target_include_directories(test_cuadricula_horario PRIVATE
 					${CMAKE_SOURCE_DIR}/src/frontend/src)
 
+	# Exportación a XLSX: dos libros con todos los horarios apilados y separados.
+	add_qtest(test_exportador_horarios_excel frontend/test_exportador_horarios_excel.cpp frontend)
+	target_include_directories(test_exportador_horarios_excel PRIVATE
+					${CMAKE_SOURCE_DIR}/src/frontend/src)
+
 	# Ayuda estricta que resuelve el tipo general (016 T4): falla en vez de devolver otro tipo.
 	add_qtest(test_tipos_aula_ui frontend/test_tipos_aula_ui.cpp frontend)
 	target_include_directories(test_tipos_aula_ui PRIVATE
+					${CMAKE_SOURCE_DIR}/src/frontend/src)
+
+	# Diálogo de gestión de años y secciones: agrupación, alta y baja de cursos.
+	add_qtest(test_gestion_cursos_dialog frontend/test_gestion_cursos_dialog.cpp
+					frontend Qt6::Sql Qt6::Widgets)
+	target_include_directories(test_gestion_cursos_dialog PRIVATE
 					${CMAKE_SOURCE_DIR}/src/frontend/src)
 
 	# Selectores de la vista de generación (años como desplegable múltiple y
