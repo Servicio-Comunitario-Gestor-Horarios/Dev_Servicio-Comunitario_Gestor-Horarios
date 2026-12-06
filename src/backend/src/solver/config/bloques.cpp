@@ -207,7 +207,8 @@ bool causaCincoDeCurso(const SolverConfig& config, int curso, QString* motivo) {
         return true;
     }
 
-    // 2) Más apariciones que días en alguna materia (con 5 días, h ≥ 11).
+    // 2) Más apariciones que días en alguna materia (con N días, h ≥ 2N+1;
+    //    con 6 días, h ≥ 13).
     for (const PlanMateriaConfig& mc : materiasDelCurso(config, cursoCfg)) {
         const int horas = bloques(mc.horasSemanales, config.franja_horaria.duracion_minutos);
         const int apariciones = aparicionesEsperadas(horas);

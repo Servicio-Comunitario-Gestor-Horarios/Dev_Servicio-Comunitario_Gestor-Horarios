@@ -272,7 +272,7 @@ errores se confunden con fallos del motor.
 | **QA-CFG-01** | Modo oscuro | Activa y acepta | Toda la app cambia; se conserva al reiniciar |
 | **QA-CFG-02** | Descartar | Cambia tema, duración y días, pulsa **Descartar** | Nada se guarda |
 | **QA-CFG-03** | Duración | 40 → 35 min y genera | El resumen y el horario respetan la duración nueva |
-| **QA-CFG-04** | Días | 1 y luego 7 días | La rejilla muestra exactamente esos días; aparecen sábado y domingo |
+| **QA-CFG-04** | Días | 1 y luego 6 días | La rejilla muestra exactamente esos días; aparece sábado y no se ofrece domingo |
 | **QA-CFG-05** | Aula fija | Desactiva «Usar el aula fija…» y genera | El motor reparte aulas; el resumen lo indica y no asigna dos cursos al mismo aula |
 | **QA-CFG-06** | Extremos | Duración 30 y 90 min | Se aceptan; si no encaja en la ventana del turno, aviso comprensible |
 
@@ -325,7 +325,7 @@ Cubre al menos una vez cada valor y las parejas marcadas con ★.
 Combinaciones cruzadas mínimas:
 
 1. Mañana + 31059 + 5 días + 40 min + aula fija ON + claro.
-2. Tarde + 31060 + 7 días + 35 min + aula fija OFF + oscuro.
+2. Tarde + 31060 + 6 días + 35 min + aula fija OFF + oscuro.
 3. Ambos turnos + 90 min + oscuro + 150 % de escalado.
 4. Un curso, 1 estudiante, 1 día, con un docente de disponibilidad vacía.
 5. Cancha con dos cursos de Educación Física a la misma hora.
@@ -412,7 +412,7 @@ Sí / No (adjunto la base)
 ### 11.4 Ejemplos
 
 - ❌ «No funciona la generación.» → no reproducible.
-- ✅ «Con el conjunto completo, turno Tarde + plan 31060 + 7 días + aula fija OFF, al
+- ✅ «Con el conjunto completo, turno Tarde + plan 31060 + 6 días + aula fija OFF, al
   pulsar Generar aparece «La base de datos no es válida» y no genera; con 5 días sí
   genera. Adjunto base y preset. Siempre.»
 - ❌ «Se ve raro.» → ✅ «En modo oscuro, la leyenda de colores de Horarios de Profesores

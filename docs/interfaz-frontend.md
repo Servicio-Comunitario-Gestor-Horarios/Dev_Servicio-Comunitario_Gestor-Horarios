@@ -289,6 +289,8 @@ public:
     Resultado<TurnoDTO> actualizarTurno(const QString& nombre, const QTime& inicio, const QTime& fin,
                                         int numSlots, bool eliminarEventosFueraDeRango = false);
     bool                eliminarTurno(const QString& nombre);
+    // Guardado conjunto y atómico (pestaña Turnos de Configuración).
+    Resultado<QVector<TurnoDTO>> guardarTurnos(const QVector<TurnoDTO>& turnos);
     Resultado<EventoDTO> agregarEvento(const QString& turno, const QString& nombre,
                                        int despuesDeSlot, int duracion,
                                        const QTime& inicio = QTime(), const QTime& fin = QTime(),
@@ -404,6 +406,11 @@ ocurre dentro de un turno (un descanso, un acto, una pausa…): tiene `id` propi
 - **Cómo lo trata el frontend:** pintar los eventos por `(posición, orden)`; editar y borrar por
   `id` (nunca por posición); al reducir franjas, pedir confirmación con la lista de
   `eventosFueraDeRango`; ante `!ok`, mostrar `mensajeError` y no dar el cambio por hecho.
+- **Guardado conjunto desde Configuración.** `NucleoDatos::guardarTurnos(turnos)` valida el
+  conjunto completo y reemplaza turnos y eventos en **una sola transacción**. Los eventos con
+  `orden <= 0` reciben el siguiente orden de su posición; no se elimina un turno que tenga cursos
+  asignados. La pestaña **Turnos** de Configuración edita en memoria y solo llama a este método al
+  pulsar **Guardar**.
 
 #### 2.4.3 Tipos de aula (`ServicioTiposAula`)
 
@@ -473,8 +480,9 @@ referencian por `idTipoAula`, así que renombrar un tipo se propaga sin reescrib
   sentido;}`: docente, día, hora de inicio, hora de fin y sentido (`preferida`/`evitada`), con
   **identidad propia** (`id`). El docente no cambia al actualizar: para mover una preferencia de
   docente se borra y se crea.
-- **Día.** Entero **0–6** (0 = domingo … 6 = sábado), el mismo rango que la disponibilidad. Sábado y
-  domingo se guardan y se exponen, pero **no intervienen en la generación actual** (lunes–viernes).
+- **Día.** Entero **0–6** (0 = domingo … 6 = sábado), el mismo rango que la disponibilidad. La
+  generación planifica un tramo contiguo desde lunes: **1..6 días** (`generacion/dias`). El sábado
+  interviene cuando `num_dias = 6`; el domingo se guarda pero no interviene.
 - **Validación.** Docente existente; día 0–6; horas válidas con inicio anterior al fin; sentido válido;
   **sin solapes de sentidos opuestos** en el mismo docente y día; **sin duplicado exacto** (docente,
   día, rango y sentido). Los solapes y rangos contiguos del **mismo sentido** se aceptan y no se
@@ -843,7 +851,8 @@ eso la composición vive en el frontend, en `src/frontend/src/services/` (se com
   - `aFormatoVisualizacion(horario, contexto)` → JSON con `teachers`/`years` (más un bloque `_meta`
     informativo y un bloque `_cuadricula` con la rejilla usada: duración del bloque, turnos y recesos)
     que entienden la sección de visualización y sus diálogos. Traduce los índices del
-    `HorarioSalida` a nombres y el día del solver (`0 = lunes`) a las claves `"1".."5"`; las franjas
+    `HorarioSalida` a nombres y el día del solver (`0 = lunes`) a las claves `"1".."N"`
+    (`num_dias`, hasta `"6"` con sábado); las franjas
     válidas son las de la configuración (`num_slots_dia`), no una plantilla fija, y cada sección
     declara su `turno`.
 - **`puerto_solver_ipc.{hpp,cpp}`** — `PuertoSolverIpc`: implementa `PuertoSolver` sobre
