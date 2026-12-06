@@ -21,6 +21,7 @@
 
 #include "backend/data/franja_horaria.hpp"
 #include "backend/services/ServicioPreferencias.hpp"
+#include "services/rejilla_docente.hpp"
 
 class NucleoDatos;
 class InternalClient;
@@ -61,14 +62,7 @@ private slots:
 
 private:
     /// Una fila de las rejillas: una hora académica o un evento/receso.
-    struct FilaRejilla {
-        bool receso = false;
-        QString turno;
-        int slot = -1;
-        QTime inicioSlot;   ///< Hora del bloque según el modelo del solver.
-        QTime finSlot;
-        QString etiqueta;   ///< Hora real mostrada al usuario.
-    };
+    using FilaRejilla = RejillaDocente::Fila;
 
     void setupUi();
     void construirRejillas();

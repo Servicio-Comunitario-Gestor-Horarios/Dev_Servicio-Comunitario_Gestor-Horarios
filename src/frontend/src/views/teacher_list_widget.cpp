@@ -512,59 +512,10 @@ void TeacherListWidget::construirRejillas()
         return a.inicio < b.inicio;
     });
 
-    QSet<QString> bloquesVistos;
-    for (const TurnoDTO& turno : turnos) {
-        if (!turno.inicio.isValid() || turno.numSlots <= 0)
-            continue;
-
-        QTime horaReal = turno.inicio;
-
-        for (int slot = 0; slot < turno.numSlots; ++slot) {
-            FilaRejilla fila;
-            fila.receso = false;
-            fila.turno = turno.nombre;
-            fila.slot = slot;
-            // La rejilla guarda y muestra la HORA REAL del bloque: los eventos ya
-            // transcurridos desplazan las franjas siguientes.
-            const QTime finReal = horaReal.addSecs(duracion * 60);
-            fila.inicioSlot = horaReal;
-            fila.finSlot = finReal;
-            fila.etiqueta = QStringLiteral("%1 - %2")
-                                .arg(horaReal.toString(QStringLiteral("HH:mm")),
-                                     finReal.toString(QStringLiteral("HH:mm")));
-
-            const QString claveBloque =
-                fila.inicioSlot.toString(QStringLiteral("HH:mm")) + QLatin1Char('|')
-                + fila.finSlot.toString(QStringLiteral("HH:mm"));
-            if (!bloquesVistos.contains(claveBloque)) {
-                bloquesVistos.insert(claveBloque);
-                m_filas.append(fila);
-            }
-
-            horaReal = finReal;
-
-            for (const EventoDTO& evento : turno.eventos) {
-                if (evento.despuesDeSlot != slot + 1 || evento.duracion <= 0)
-                    continue;
-
-                FilaRejilla receso;
-                receso.receso = true;
-                receso.turno = turno.nombre;
-                receso.inicioSlot = QTime();
-                receso.finSlot = QTime();
-                const QTime finEvento = horaReal.addSecs(evento.duracion * 60);
-                const QString nombreEvento = evento.nombre.isEmpty()
-                                                 ? QStringLiteral("Evento")
-                                                 : evento.nombre;
-                receso.etiqueta = QStringLiteral("%1  %2 - %3")
-                                      .arg(nombreEvento,
-                                           horaReal.toString(QStringLiteral("HH:mm")),
-                                           finEvento.toString(QStringLiteral("HH:mm")));
-                m_filas.append(receso);
-                horaReal = finEvento;
-            }
-        }
-    }
+    // La rejilla guarda y muestra la HORA REAL del bloque: los eventos ya
+    // transcurridos desplazan las franjas siguientes, incluido el acto de
+    // entrada (posición 0) antes de la primera franja.
+    m_filas = RejillaDocente::filas(turnos, duracion);
 
     QStringList etiquetas;
     etiquetas.reserve(m_filas.size());

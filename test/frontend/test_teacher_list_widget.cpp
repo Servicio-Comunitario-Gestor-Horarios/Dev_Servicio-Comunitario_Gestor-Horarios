@@ -8,6 +8,7 @@
 #include <backend/database/DatabaseManager.hpp>
 #include <backend/services/NucleoDatos.hpp>
 
+#include "services/rejilla_docente.hpp"
 #include "views/teacher_list_widget.hpp"
 
 /// La rejilla de docentes sigue los días planificados (1..6) y se reconstruye
@@ -55,6 +56,59 @@ private slots:
         m_db->close();
         m_db.reset();
         m_dbDir.reset();
+    }
+
+    void rejilla_incluyeElActoDeEntradaYDesplazaLasFranjas()
+    {
+        QVERIFY(m_nucleo->agregarEvento(QStringLiteral("Mañana"),
+                                        QStringLiteral("Acto cívico"), 0, 10,
+                                        QTime(7, 0), QTime(7, 10))
+                    .ok);
+        QVERIFY(m_nucleo->agregarEvento(QStringLiteral("Mañana"),
+                                        QStringLiteral("Receso"), 2, 10,
+                                        QTime(8, 20), QTime(8, 30))
+                    .ok);
+
+        TeacherListWidget widget;
+        widget.setNucleoDatos(m_nucleo.get());
+
+        auto* grid = widget.findChild<QTableWidget*>(
+            QStringLiteral("AvailabilityGrid"));
+        QVERIFY(grid);
+
+        // Turno 07:00–12:00, 5 franjas de 35 min, acto de 10 min y receso tras
+        // la franja 2. Las horas son reales: la franja 1 empieza a las 07:10.
+        QCOMPARE(grid->rowCount(), 7);
+        QVERIFY2(grid->verticalHeaderItem(0)->text().contains(
+                     QStringLiteral("Acto cívico")),
+                 qPrintable(grid->verticalHeaderItem(0)->text()));
+        QVERIFY2(grid->verticalHeaderItem(0)->text().contains(
+                     QStringLiteral("07:00 - 07:10")),
+                 qPrintable(grid->verticalHeaderItem(0)->text()));
+        QCOMPARE(grid->verticalHeaderItem(1)->text(),
+                 QStringLiteral("07:10 - 07:45"));
+        QCOMPARE(grid->verticalHeaderItem(2)->text(),
+                 QStringLiteral("07:45 - 08:20"));
+        QVERIFY2(grid->verticalHeaderItem(3)->text().contains(
+                     QStringLiteral("Receso")),
+                 qPrintable(grid->verticalHeaderItem(3)->text()));
+        QVERIFY2(grid->verticalHeaderItem(3)->text().contains(
+                     QStringLiteral("08:20 - 08:30")),
+                 qPrintable(grid->verticalHeaderItem(3)->text()));
+        QCOMPARE(grid->verticalHeaderItem(4)->text(),
+                 QStringLiteral("08:30 - 09:05"));
+    }
+
+    void rejilla_sinActo_empiezaEnElInicioDelTurno()
+    {
+        const TurnoDTO turno = m_nucleo->obtenerTurno(QStringLiteral("Mañana")).valor;
+        const QVector<RejillaDocente::Fila> filas =
+            RejillaDocente::filas({turno}, 35);
+
+        QVERIFY(!filas.isEmpty());
+        QVERIFY(!filas.first().receso);
+        QCOMPARE(filas.first().inicioSlot, QTime(7, 0));
+        QCOMPARE(filas.first().finSlot, QTime(7, 35));
     }
 
     void rejilla_reflejaLosDiasPlanificados()
