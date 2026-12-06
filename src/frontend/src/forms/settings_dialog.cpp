@@ -7,10 +7,13 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
+#include <QFont>
 #include <QFormLayout>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QScrollArea>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
@@ -30,7 +33,10 @@
 #include <backend/services/NucleoDatos.hpp>
 #include <backend/services/calculo_eventos.hpp>
 
+#include "dialogs/schedule_theme.hpp"
 #include "frontend/preferencias_generacion.hpp"
+#include "services/turno_visual.hpp"
+#include "widgets/turno_timeline_widget.hpp"
 
 namespace {
 const char* kOrganizacion = "LiceoRobertSerra";
@@ -160,19 +166,26 @@ public:
     {
         setWindowTitle(esNuevo ? QStringLiteral("Nuevo turno")
                                : QStringLiteral("Editar turno"));
-        setMinimumSize(520, 460);
+        setMinimumSize(940, 620);
 
         auto* layout = new QVBoxLayout(this);
-        auto* form = new QFormLayout();
+        auto* columnas = new QHBoxLayout();
+        auto* izquierda = new QVBoxLayout();
+        auto* derecha = new QVBoxLayout();
 
+        auto* form = new QFormLayout();
         m_nombre = new QLineEdit(turno.nombre, this);
+        m_nombre->setObjectName(QStringLiteral("TurnoNombre"));
         m_nombre->setReadOnly(!esNuevo);
         m_inicio = new QTimeEdit(turno.inicio.isValid() ? turno.inicio : QTime(7, 0),
                                  this);
+        m_inicio->setObjectName(QStringLiteral("TurnoInicio"));
         m_fin = new QTimeEdit(turno.fin.isValid() ? turno.fin : QTime(12, 0), this);
+        m_fin->setObjectName(QStringLiteral("TurnoFin"));
         m_inicio->setDisplayFormat(QStringLiteral("HH:mm"));
         m_fin->setDisplayFormat(QStringLiteral("HH:mm"));
         m_slots = new QSpinBox(this);
+        m_slots->setObjectName(QStringLiteral("TurnoFranjas"));
         m_slots->setRange(1, 12);
         m_slots->setValue(turno.numSlots > 0 ? turno.numSlots : 5);
 
@@ -180,7 +193,7 @@ public:
         form->addRow(QStringLiteral("Inicio"), m_inicio);
         form->addRow(QStringLiteral("Fin"), m_fin);
         form->addRow(QStringLiteral("Franjas"), m_slots);
-        layout->addLayout(form);
+        izquierda->addLayout(form);
 
         auto* ayuda = new QLabel(
             QStringLiteral("Los eventos (receso, acto…) se repiten todos los días del "
@@ -188,19 +201,19 @@ public:
             this);
         ayuda->setWordWrap(true);
         ayuda->setStyleSheet(QStringLiteral("color: #64748b; font-size: 12px;"));
-        layout->addWidget(ayuda);
+        izquierda->addWidget(ayuda);
 
-        m_tablaEventos = new QTableWidget(0, 5, this);
+        m_tablaEventos = new QTableWidget(0, 6, this);
         m_tablaEventos->setHorizontalHeaderLabels(
             {QStringLiteral("Evento"), QStringLiteral("Después de"),
              QStringLiteral("Orden"), QStringLiteral("Duración"),
-             QStringLiteral("Horas")});
+             QStringLiteral("Horas reales"), QStringLiteral("Horas indicadas")});
         m_tablaEventos->setSelectionBehavior(QAbstractItemView::SelectRows);
         m_tablaEventos->setSelectionMode(QAbstractItemView::SingleSelection);
         m_tablaEventos->setEditTriggers(QAbstractItemView::NoEditTriggers);
         m_tablaEventos->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
         m_tablaEventos->verticalHeader()->setVisible(false);
-        layout->addWidget(m_tablaEventos, 1);
+        izquierda->addWidget(m_tablaEventos, 1);
 
         auto* botonesEvento = new QHBoxLayout();
         auto* btnAgregar = new QPushButton(QStringLiteral("Agregar evento"), this);
@@ -210,7 +223,42 @@ public:
         botonesEvento->addWidget(btnEditar);
         botonesEvento->addWidget(btnEliminar);
         botonesEvento->addStretch();
-        layout->addLayout(botonesEvento);
+        izquierda->addLayout(botonesEvento);
+
+        auto* tituloPrevia = new QLabel(QStringLiteral("Vista previa"), this);
+        tituloPrevia->setStyleSheet(QStringLiteral("font-weight: 700; font-size: 14px;"));
+        derecha->addWidget(tituloPrevia);
+
+        auto* scroll = new QScrollArea(this);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        m_preview = new TurnoTimelineWidget(scroll);
+        m_preview->setObjectName(QStringLiteral("TurnoPreview"));
+        scroll->setWidget(m_preview);
+        scroll->setMinimumHeight(300);
+        derecha->addWidget(scroll, 1);
+
+        m_estadoFrame = new QFrame(this);
+        m_estadoFrame->setObjectName(QStringLiteral("TurnoEstado"));
+        auto* estadoLayout = new QVBoxLayout(m_estadoFrame);
+        estadoLayout->setContentsMargins(14, 12, 14, 12);
+        estadoLayout->setSpacing(4);
+        m_estadoTitulo = new QLabel(m_estadoFrame);
+        m_estadoTitulo->setObjectName(QStringLiteral("TurnoEstadoTitulo"));
+        m_estadoResumen = new QLabel(m_estadoFrame);
+        m_estadoResumen->setObjectName(QStringLiteral("TurnoEstadoResumen"));
+        m_estadoProblemas = new QLabel(m_estadoFrame);
+        m_estadoProblemas->setObjectName(QStringLiteral("TurnoEstadoProblemas"));
+        m_estadoProblemas->setWordWrap(true);
+        m_estadoProblemas->setTextFormat(Qt::RichText);
+        estadoLayout->addWidget(m_estadoTitulo);
+        estadoLayout->addWidget(m_estadoResumen);
+        estadoLayout->addWidget(m_estadoProblemas);
+        derecha->addWidget(m_estadoFrame);
+
+        columnas->addLayout(izquierda, 3);
+        columnas->addLayout(derecha, 2);
+        layout->addLayout(columnas, 1);
 
         connect(btnAgregar, &QPushButton::clicked, this, &TurnoDialog::agregarEvento);
         connect(btnEditar, &QPushButton::clicked, this, &TurnoDialog::editarEvento);
@@ -218,19 +266,28 @@ public:
         connect(m_tablaEventos, &QTableWidget::cellDoubleClicked, this,
                 [this](int, int) { editarEvento(); });
 
-        auto* botones = new QDialogButtonBox(QDialogButtonBox::Ok
-                                                 | QDialogButtonBox::Cancel,
-                                             this);
-        connect(botones, &QDialogButtonBox::accepted, this, [this]() {
+        m_botones = new QDialogButtonBox(QDialogButtonBox::Ok
+                                             | QDialogButtonBox::Cancel,
+                                         this);
+        m_botones->setObjectName(QStringLiteral("TurnoBotones"));
+        connect(m_botones, &QDialogButtonBox::accepted, this, [this]() {
             if (!validar())
                 return;
             QDialog::accept();
         });
-        connect(botones, &QDialogButtonBox::rejected, this, &QDialog::reject);
-        layout->addWidget(botones);
+        connect(m_botones, &QDialogButtonBox::rejected, this, &QDialog::reject);
+        layout->addWidget(m_botones);
+
+        connect(m_nombre, &QLineEdit::textChanged, this, [this]() { refrescar(); });
+        connect(m_inicio, &QTimeEdit::timeChanged, this,
+                [this](const QTime&) { refrescar(); });
+        connect(m_fin, &QTimeEdit::timeChanged, this,
+                [this](const QTime&) { refrescar(); });
+        connect(m_slots, qOverload<int>(&QSpinBox::valueChanged), this,
+                [this](int) { refrescar(); });
 
         m_eventos = turno.eventos;
-        recargarEventos();
+        refrescar();
     }
 
     TurnoDTO turno() const { return m_turno; }
@@ -245,35 +302,179 @@ private:
         return maximo + 1;
     }
 
-    void recargarEventos()
+    TurnoDTO turnoDesdeFormulario() const
     {
-        std::sort(m_eventos.begin(), m_eventos.end(),
-                  [](const EventoDTO& a, const EventoDTO& b) {
-                      if (a.despuesDeSlot != b.despuesDeSlot)
-                          return a.despuesDeSlot < b.despuesDeSlot;
-                      return a.orden < b.orden;
-                  });
+        TurnoDTO t;
+        t.nombre = m_nombre->text().trimmed();
+        t.inicio = m_inicio->time();
+        t.fin = m_fin->time();
+        t.numSlots = m_slots->value();
+        t.eventos = m_eventos;
+        return t;
+    }
+
+    void refrescar()
+    {
+        if (!m_preview || !m_tablaEventos)
+            return;
+
+        m_eventos = TurnoVisual::eventosOrdenados(m_eventos);
+        TurnoDTO t = turnoDesdeFormulario();
+        TurnoVisual::Estado estado = TurnoVisual::construir(t, m_duracionMinutos);
+        if (m_esNuevo && m_nombresExistentes.contains(t.nombre)) {
+            estado.problemas.append(
+                TurnoVisual::Problema{TurnoVisual::Severidad::Error,
+                                      QStringLiteral("Ya existe un turno con ese nombre."),
+                                      -1});
+            estado.severidad = TurnoVisual::Severidad::Error;
+        }
+
+        m_estado = estado;
+        m_preview->setEstado(m_estado);
+        repintarEventos();
+        actualizarPanelEstado();
+    }
+
+    void repintarEventos()
+    {
+        const ScheduleTheme::Palette pal = ScheduleTheme::current();
         m_tablaEventos->setRowCount(m_eventos.size());
-        for (int r = 0; r < m_eventos.size(); ++r) {
-            const EventoDTO& e = m_eventos[r];
-            auto* nombre = new QTableWidgetItem(e.nombre);
-            auto* posicion = new QTableWidgetItem(QString::number(e.despuesDeSlot));
-            auto* orden = new QTableWidgetItem(QString::number(e.orden));
-            auto* duracion = new QTableWidgetItem(
-                QStringLiteral("%1 min").arg(e.duracion));
-            auto* horas = new QTableWidgetItem(
+
+        for (int i = 0; i < m_eventos.size(); ++i) {
+            const EventoDTO& e = m_eventos[i];
+
+            const TurnoVisual::Bloque* bloque = nullptr;
+            for (const TurnoVisual::Bloque& b : m_estado.bloques)
+                if (b.tipo == TurnoVisual::TipoBloque::Evento
+                    && b.indiceEvento == i) {
+                    bloque = &b;
+                    break;
+                }
+
+            QVector<TurnoVisual::Problema> problemasEvento;
+            for (const TurnoVisual::Problema& p : m_estado.problemas)
+                if (p.indiceEvento == i)
+                    problemasEvento.append(p);
+
+            TurnoVisual::Severidad severidad =
+                bloque ? bloque->severidad : TurnoVisual::Severidad::Ok;
+            for (const TurnoVisual::Problema& p : problemasEvento) {
+                if (p.severidad == TurnoVisual::Severidad::Error)
+                    severidad = TurnoVisual::Severidad::Error;
+                else if (p.severidad == TurnoVisual::Severidad::Aviso
+                         && severidad != TurnoVisual::Severidad::Error)
+                    severidad = TurnoVisual::Severidad::Aviso;
+            }
+
+            const QString horasReales =
+                bloque && bloque->inicio.isValid()
+                    ? QStringLiteral("%1–%2")
+                          .arg(bloque->inicio.toString(QStringLiteral("HH:mm")),
+                               bloque->fin.toString(QStringLiteral("HH:mm")))
+                    : QStringLiteral("—");
+            const QString horasIndicadas =
                 e.inicio.isValid() && e.fin.isValid()
                     ? QStringLiteral("%1–%2")
                           .arg(e.inicio.toString(QStringLiteral("HH:mm")),
                                e.fin.toString(QStringLiteral("HH:mm")))
-                    : QStringLiteral("—"));
-            for (QTableWidgetItem* item : {nombre, posicion, orden, duracion, horas})
+                    : QStringLiteral("—");
+
+            const auto crear = [](const QString& texto) {
+                auto* item = new QTableWidgetItem(texto);
                 item->setTextAlignment(Qt::AlignCenter);
-            m_tablaEventos->setItem(r, 0, nombre);
-            m_tablaEventos->setItem(r, 1, posicion);
-            m_tablaEventos->setItem(r, 2, orden);
-            m_tablaEventos->setItem(r, 3, duracion);
-            m_tablaEventos->setItem(r, 4, horas);
+                return item;
+            };
+
+            auto* nombre = crear(e.nombre);
+            auto* posicion = crear(QString::number(e.despuesDeSlot));
+            auto* orden = crear(QString::number(e.orden));
+            auto* duracion = crear(QStringLiteral("%1 min").arg(e.duracion));
+            auto* reales = crear(horasReales);
+            auto* indicadas = crear(horasIndicadas);
+
+            QString tooltip = bloque ? bloque->detalle : QString();
+            for (const TurnoVisual::Problema& p : problemasEvento) {
+                if (!tooltip.isEmpty())
+                    tooltip += QLatin1Char('\n');
+                tooltip += QStringLiteral("• ") + p.mensaje;
+            }
+            const QVector<QTableWidgetItem*> items = {
+                nombre, posicion, orden, duracion, reales, indicadas};
+            for (QTableWidgetItem* item : items)
+                if (!tooltip.isEmpty())
+                    item->setToolTip(tooltip);
+
+            if (severidad != TurnoVisual::Severidad::Ok) {
+                const QColor color = severidad == TurnoVisual::Severidad::Error
+                                         ? QColor(pal.danger)
+                                         : QColor(pal.warning);
+                const QColor fondo(color.red(), color.green(), color.blue(), 32);
+                for (QTableWidgetItem* item : items)
+                    item->setBackground(fondo);
+            }
+
+            m_tablaEventos->setItem(i, 0, nombre);
+            m_tablaEventos->setItem(i, 1, posicion);
+            m_tablaEventos->setItem(i, 2, orden);
+            m_tablaEventos->setItem(i, 3, duracion);
+            m_tablaEventos->setItem(i, 4, reales);
+            m_tablaEventos->setItem(i, 5, indicadas);
+        }
+    }
+
+    void actualizarPanelEstado()
+    {
+        const ScheduleTheme::Palette pal = ScheduleTheme::current();
+
+        QString color;
+        QString titulo;
+        switch (m_estado.severidad) {
+        case TurnoVisual::Severidad::Ok:
+            color = pal.success;
+            titulo = QStringLiteral("Turno válido");
+            break;
+        case TurnoVisual::Severidad::Aviso:
+            color = pal.warning;
+            titulo = QStringLiteral("Revisar");
+            break;
+        case TurnoVisual::Severidad::Error:
+            color = pal.danger;
+            titulo = QStringLiteral("No se puede guardar");
+            break;
+        }
+
+        m_estadoTitulo->setText(titulo);
+        m_estadoTitulo->setStyleSheet(
+            QStringLiteral("font-size: 14px; font-weight: 700; color: %1;").arg(color));
+
+        const QString resumenMargen =
+            m_estado.margenMinutos >= 0
+                ? QStringLiteral("margen %1 min").arg(m_estado.margenMinutos)
+                : QStringLiteral("faltan %1 min").arg(-m_estado.margenMinutos);
+        m_estadoResumen->setText(
+            QStringLiteral("%1 franjas · %2 eventos · %3")
+                .arg(m_slots->value())
+                .arg(m_eventos.size())
+                .arg(resumenMargen));
+        m_estadoResumen->setStyleSheet(
+            QStringLiteral("font-size: 12px; color: %1;").arg(pal.textMuted));
+
+        QStringList problemas;
+        for (const TurnoVisual::Problema& p : m_estado.problemas)
+            problemas << QStringLiteral("• ") + p.mensaje.toHtmlEscaped();
+        m_estadoProblemas->setText(problemas.join(QStringLiteral("<br/>")));
+        m_estadoProblemas->setVisible(!problemas.isEmpty());
+
+        m_estadoFrame->setStyleSheet(
+            QStringLiteral("QFrame#TurnoEstado { background: %1; border: 1px solid %2;"
+                           " border-radius: 10px; } QLabel { background: transparent; }")
+                .arg(pal.surface2, color));
+
+        if (auto* ok = m_botones->button(QDialogButtonBox::Ok)) {
+            ok->setEnabled(m_estado.valido());
+            ok->setToolTip(m_estado.valido()
+                               ? QString()
+                               : QStringLiteral("Corrige los errores para guardar el turno."));
         }
     }
 
@@ -286,7 +487,7 @@ private:
         EventoDTO e = dialogo.evento();
         e.orden = siguienteOrden(e.despuesDeSlot);
         m_eventos.append(e);
-        recargarEventos();
+        refrescar();
     }
 
     void editarEvento()
@@ -308,7 +509,7 @@ private:
         else
             e.orden = anterior.orden;
         m_eventos.append(e);
-        recargarEventos();
+        refrescar();
     }
 
     void eliminarEvento()
@@ -317,73 +518,19 @@ private:
         if (fila < 0 || fila >= m_eventos.size())
             return;
         m_eventos.removeAt(fila);
-        recargarEventos();
+        refrescar();
     }
 
     bool validar()
     {
-        const QString nombre = m_nombre->text().trimmed();
-        if (nombre.isEmpty()) {
-            QMessageBox::warning(this, QStringLiteral("Turno"),
-                                 QStringLiteral("El nombre no puede estar vacío."));
-            return false;
-        }
-        if (m_esNuevo && m_nombresExistentes.contains(nombre)) {
-            QMessageBox::warning(this, QStringLiteral("Turno"),
-                                 QStringLiteral("Ya existe un turno con ese nombre."));
-            return false;
-        }
-        if (m_inicio->time() >= m_fin->time()) {
+        if (!m_estado.valido()) {
             QMessageBox::warning(
-                this, QStringLiteral("Turno"),
-                QStringLiteral("La hora de inicio debe ser anterior a la de fin."));
+                this, QStringLiteral("Turno incompleto"),
+                QStringLiteral("Corrige los errores señalados en la vista previa "
+                               "antes de guardar."));
             return false;
         }
-
-        TurnoDTO t;
-        t.nombre = nombre;
-        t.inicio = m_inicio->time();
-        t.fin = m_fin->time();
-        t.numSlots = m_slots->value();
-        t.eventos = m_eventos;
-
-        for (const EventoDTO& e : t.eventos) {
-            if (e.despuesDeSlot < 1 || e.despuesDeSlot > t.numSlots) {
-                QMessageBox::warning(
-                    this, QStringLiteral("Evento"),
-                    QStringLiteral("El evento «%1» está en la posición %2, fuera del "
-                                   "rango 1–%3.")
-                        .arg(e.nombre)
-                        .arg(e.despuesDeSlot)
-                        .arg(t.numSlots));
-                return false;
-            }
-        }
-
-        const QString errorEncaje = errorDeEncaje(t, m_duracionMinutos);
-        if (!errorEncaje.isEmpty()) {
-            QMessageBox::warning(this, QStringLiteral("Turno incompatible"), errorEncaje);
-            return false;
-        }
-        for (const EventoDTO& e : t.eventos) {
-            if (e.inicio.isValid() && e.fin.isValid()
-                && !eventoDentroDeVentana(e, t, e.despuesDeSlot, m_duracionMinutos)) {
-                QMessageBox::warning(
-                    this, QStringLiteral("Evento fuera de ventana"),
-                    QStringLiteral("El evento «%1» no cabe en la ventana de su posición.")
-                        .arg(e.nombre));
-                return false;
-            }
-        }
-        if (haySolapeCronologico(t.eventos)) {
-            QMessageBox::warning(
-                this, QStringLiteral("Eventos solapados"),
-                QStringLiteral("Los eventos se solapan o van en orden cronológico "
-                               "invertido."));
-            return false;
-        }
-
-        m_turno = t;
+        m_turno = turnoDesdeFormulario();
         return true;
     }
 
@@ -391,6 +538,7 @@ private:
     bool m_esNuevo = true;
     QStringList m_nombresExistentes;
     int m_duracionMinutos = 35;
+    TurnoVisual::Estado m_estado;
 
     QLineEdit* m_nombre = nullptr;
     QTimeEdit* m_inicio = nullptr;
@@ -398,13 +546,21 @@ private:
     QSpinBox* m_slots = nullptr;
     QTableWidget* m_tablaEventos = nullptr;
     QVector<EventoDTO> m_eventos;
+
+    TurnoTimelineWidget* m_preview = nullptr;
+    QFrame* m_estadoFrame = nullptr;
+    QLabel* m_estadoTitulo = nullptr;
+    QLabel* m_estadoResumen = nullptr;
+    QLabel* m_estadoProblemas = nullptr;
+    QDialogButtonBox* m_botones = nullptr;
 };
 
 } // namespace
 
 SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
     setWindowTitle("Configuración del Sistema");
-    setFixedSize(560, 480);
+    setMinimumSize(720, 540);
+    resize(760, 560);
 
     setWindowModality(Qt::ApplicationModal);
     setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
@@ -485,6 +641,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
     form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
 
     m_spinDuracion = new QSpinBox(avanzadoTab);
+    m_spinDuracion->setObjectName(QStringLiteral("SettingsDurationSpin"));
     m_spinDuracion->setRange(30, 90);
     m_spinDuracion->setSuffix(" min");
     m_spinDuracion->setValue(35);
@@ -668,20 +825,29 @@ QWidget* SettingsDialog::crearTabTurnos()
     ayuda->setStyleSheet(QStringLiteral("color: #64748b; font-size: 12px;"));
     layout->addWidget(ayuda);
 
-    m_tablaTurnos = new QTableWidget(0, 5, tab);
+    m_tablaTurnos = new QTableWidget(0, 6, tab);
     m_tablaTurnos->setObjectName(QStringLiteral("TurnosTable"));
     m_tablaTurnos->setHorizontalHeaderLabels(
         {QStringLiteral("Turno"), QStringLiteral("Inicio"), QStringLiteral("Fin"),
-         QStringLiteral("Franjas"), QStringLiteral("Eventos")});
+         QStringLiteral("Franjas"), QStringLiteral("Eventos"),
+         QStringLiteral("Estado")});
     m_tablaTurnos->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_tablaTurnos->setSelectionMode(QAbstractItemView::SingleSelection);
     m_tablaTurnos->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_tablaTurnos->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_tablaTurnos->horizontalHeader()->setSectionResizeMode(
+        5, QHeaderView::ResizeToContents);
     m_tablaTurnos->verticalHeader()->setVisible(false);
     layout->addWidget(m_tablaTurnos, 1);
 
+    m_resumenTurnos = new QLabel(tab);
+    m_resumenTurnos->setObjectName(QStringLiteral("SettingsTurnosSummary"));
+    m_resumenTurnos->setWordWrap(true);
+    layout->addWidget(m_resumenTurnos);
+
     auto* botones = new QHBoxLayout();
     auto* btnAgregar = new QPushButton(QStringLiteral("Agregar turno"), tab);
+    btnAgregar->setObjectName(QStringLiteral("SettingsAddTurnoButton"));
     auto* btnEditar = new QPushButton(QStringLiteral("Editar turno"), tab);
     auto* btnEliminar = new QPushButton(QStringLiteral("Eliminar turno"), tab);
     botones->addWidget(btnAgregar);
@@ -695,6 +861,8 @@ QWidget* SettingsDialog::crearTabTurnos()
     connect(btnEliminar, &QPushButton::clicked, this, &SettingsDialog::eliminarTurno);
     connect(m_tablaTurnos, &QTableWidget::cellDoubleClicked, this,
             [this](int, int) { editarTurno(); });
+    connect(m_spinDuracion, qOverload<int>(&QSpinBox::valueChanged), this,
+            [this](int) { recargarTablaTurnos(); });
 
     return tab;
 }
@@ -703,6 +871,11 @@ void SettingsDialog::recargarTablaTurnos()
 {
     if (!m_tablaTurnos)
         return;
+
+    const ScheduleTheme::Palette pal = ScheduleTheme::current();
+    int validos = 0;
+    int avisos = 0;
+    int errores = 0;
 
     m_tablaTurnos->setRowCount(m_turnos.size());
     for (int fila = 0; fila < m_turnos.size(); ++fila) {
@@ -726,7 +899,69 @@ void SettingsDialog::recargarTablaTurnos()
         m_tablaTurnos->setItem(
             fila, 4, crear(eventos.isEmpty() ? QStringLiteral("—")
                                              : eventos.join(QStringLiteral(", "))));
+
+        const TurnoVisual::Estado estado =
+            TurnoVisual::construir(turno, m_spinDuracion->value());
+
+        QString icono;
+        QString color;
+        QString tooltip = QStringLiteral("Turno válido");
+        switch (estado.severidad) {
+        case TurnoVisual::Severidad::Ok:
+            icono = QStringLiteral("✓");
+            color = pal.success;
+            ++validos;
+            break;
+        case TurnoVisual::Severidad::Aviso:
+            icono = QStringLiteral("⚠");
+            color = pal.warning;
+            tooltip = QStringLiteral("Revisar");
+            ++avisos;
+            break;
+        case TurnoVisual::Severidad::Error:
+            icono = QStringLiteral("✕");
+            color = pal.danger;
+            tooltip = QStringLiteral("No se puede guardar");
+            ++errores;
+            break;
+        }
+
+        if (!estado.problemas.isEmpty()) {
+            QStringList detalles;
+            for (const TurnoVisual::Problema& problema : estado.problemas)
+                detalles << QStringLiteral("• ") + problema.mensaje;
+            tooltip = detalles.join(QStringLiteral("\n"));
+        }
+
+        auto* itemEstado = crear(icono);
+        itemEstado->setForeground(QColor(color));
+        QFont fuente = itemEstado->font();
+        fuente.setBold(true);
+        itemEstado->setFont(fuente);
+        itemEstado->setToolTip(tooltip);
+        m_tablaTurnos->setItem(fila, 5, itemEstado);
     }
+
+    if (!m_resumenTurnos)
+        return;
+
+    if (m_turnos.isEmpty()) {
+        m_resumenTurnos->setText(QStringLiteral("Sin turnos configurados."));
+        m_resumenTurnos->setStyleSheet(
+            QStringLiteral("color: %1; font-size: 12px;").arg(pal.textMuted));
+        return;
+    }
+
+    m_resumenTurnos->setText(
+        QStringLiteral("%1 válidos · %2 con avisos · %3 con errores")
+            .arg(validos)
+            .arg(avisos)
+            .arg(errores));
+    const QString colorResumen =
+        errores > 0 ? pal.danger : (avisos > 0 ? pal.warning : pal.success);
+    m_resumenTurnos->setStyleSheet(
+        QStringLiteral("color: %1; font-size: 12px; font-weight: 600;")
+            .arg(colorResumen));
 }
 
 bool SettingsDialog::turnoSeleccionado(int* fila)

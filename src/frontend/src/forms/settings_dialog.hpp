@@ -11,6 +11,7 @@ class QSpinBox;
 class QCheckBox;
 class QComboBox;
 class QTableWidget;
+class QLabel;
 
 class SettingsDialog : public QDialog {
     Q_OBJECT
@@ -53,6 +54,7 @@ private:
     QCheckBox *m_checkAulaFija = nullptr;
 
     QTableWidget* m_tablaTurnos = nullptr;
+    QLabel* m_resumenTurnos = nullptr;
     QVector<TurnoDTO> m_turnos;
     bool m_turnosModificados = false;
 

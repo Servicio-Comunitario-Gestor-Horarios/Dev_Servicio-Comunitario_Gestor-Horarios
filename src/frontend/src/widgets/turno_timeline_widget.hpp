@@ -15,6 +15,7 @@
 #include <QPainter>
 #include <QPaintEvent>
 #include <QRectF>
+#include <QSizePolicy>
 #include <QToolTip>
 #include <QWidget>
 
@@ -28,11 +29,13 @@ public:
         : QWidget(parent)
     {
         setMouseTracking(true);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     }
 
     void setEstado(const TurnoVisual::Estado& estado)
     {
         m_estado = estado;
+        setMinimumHeight(sizeHint().height());
         updateGeometry();
         update();
     }

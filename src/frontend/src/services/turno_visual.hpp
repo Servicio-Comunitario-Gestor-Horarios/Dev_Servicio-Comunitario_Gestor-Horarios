@@ -361,7 +361,9 @@ inline Estado construir(const TurnoDTO& turno, int duracionMinutos)
     if (const QString errorEncaje = errorDeEncaje(turno, duracionMinutos);
         !errorEncaje.isEmpty()) {
         anotar(Severidad::Error, errorEncaje);
-    } else if (estado.margenMinutos > 0) {
+    }
+
+    if (estado.margenMinutos > 0) {
         Bloque margen;
         margen.tipo = TipoBloque::Margen;
         margen.etiqueta = QStringLiteral("Margen");
