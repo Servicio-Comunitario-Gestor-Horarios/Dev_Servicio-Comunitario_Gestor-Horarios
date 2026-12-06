@@ -44,6 +44,7 @@
 
 #include "dialogs/gestion_cursos_dialog.hpp"
 #include "dialogs/schedule_theme.hpp"
+#include "frontend/preferencias_generacion.hpp"
 #include "services/entrada_solver_builder.hpp"
 #include "services/preferencias_docente_ui.hpp"
 #include "services/puerto_solver_ipc.hpp"
@@ -297,7 +298,7 @@ void ScheduleGenerationWidget::recargarConfiguracionAvanzada()
 
     const QSettings settings(QStringLiteral("LiceoRobertSerra"),
                              QStringLiteral("GestorHorarios"));
-    m_numDias = qBound(1, settings.value(QStringLiteral("generacion/dias"), 5).toInt(), 7);
+    m_numDias = PreferenciasGeneracion::dias();
     m_usarAulasFijas = settings.value(QStringLiteral("generacion/aulaFija"), true).toBool();
 
     actualizarResumenParametros();
@@ -951,7 +952,7 @@ void ScheduleGenerationWidget::aplicarOpciones(const GeneracionSolver::OpcionesU
 {
     // La duración es global y se lee del núcleo; los días y el aula fija sí
     // pueden venir en el preset que se cargue.
-    m_numDias = qBound(1, opciones.numDias, 7);
+    m_numDias = PreferenciasGeneracion::normalizarDias(opciones.numDias);
     m_usarAulasFijas = opciones.usarAulasFijas;
     if (opciones.numSlotsDia > 0 && m_slotsDia <= 0)
         m_slotsDia = opciones.numSlotsDia;

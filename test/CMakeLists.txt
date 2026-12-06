@@ -195,6 +195,12 @@ if(TARGET frontend AND TARGET backend)
 	target_include_directories(test_frontend_conversion PRIVATE
 					${CMAKE_SOURCE_DIR}/src/frontend/src)
 
+	# Días planificados: conteo contiguo Lunes–Sábado (1..6) compartido por
+	# Configuración y la vista de generación.
+	add_qtest(test_preferencias_generacion frontend/test_preferencias_generacion.cpp frontend)
+	target_include_directories(test_preferencias_generacion PRIVATE
+					${CMAKE_SOURCE_DIR}/src/frontend/src)
+
 	# La rejilla dirigida por datos (turnos, recesos y bloques de varias franjas)
 	# es lógica pura del modelo de la visualización.
 	add_qtest(test_cuadricula_horario frontend/test_cuadricula_horario.cpp frontend)

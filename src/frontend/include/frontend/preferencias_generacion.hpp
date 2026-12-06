@@ -23,6 +23,37 @@ inline constexpr int kMaxAniosMaximo = 6;
 
 inline const char* kClaveMaxAnios = "generacion/maxAnios";
 
+/// Días planificados: conteo contiguo desde lunes. Nunca se ofrece domingo, así
+/// que el máximo es 6 (Lunes–Sábado) y un valor heredado 7 se normaliza a 6.
+inline constexpr int kDiasDefecto = 5;
+inline constexpr int kDiasMinimo = 1;
+inline constexpr int kDiasMaximo = 6;
+
+inline const char* kClaveDias = "generacion/dias";
+
+/// Acota el conteo de días al rango Lunes–Sábado.
+inline int normalizarDias(int dias)
+{
+    return qBound(kDiasMinimo, dias, kDiasMaximo);
+}
+
+/// Días planificados configurados, siempre dentro del rango válido.
+inline int dias()
+{
+    const QSettings settings(QStringLiteral("LiceoRobertSerra"),
+                             QStringLiteral("GestorHorarios"));
+    return normalizarDias(
+        settings.value(QLatin1String(kClaveDias), kDiasDefecto).toInt());
+}
+
+/// Guarda los días planificados, acotándolos al rango permitido.
+inline void guardarDias(int valor)
+{
+    QSettings settings(QStringLiteral("LiceoRobertSerra"),
+                       QStringLiteral("GestorHorarios"));
+    settings.setValue(QLatin1String(kClaveDias), normalizarDias(valor));
+}
+
 /// Máximo de años configurado (5 o 6), siempre dentro del rango válido.
 inline int maxAnios()
 {

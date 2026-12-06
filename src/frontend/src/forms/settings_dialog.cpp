@@ -114,8 +114,9 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
     m_spinDuracion->setValue(35);
 
     m_spinDias = new QSpinBox(avanzadoTab);
-    m_spinDias->setRange(1, 7);
-    m_spinDias->setValue(5);
+    m_spinDias->setRange(PreferenciasGeneracion::kDiasMinimo,
+                         PreferenciasGeneracion::kDiasMaximo);
+    m_spinDias->setValue(PreferenciasGeneracion::kDiasDefecto);
 
     m_comboMaxAnios = new QComboBox(avanzadoTab);
     m_comboMaxAnios->setObjectName(QStringLiteral("maxAniosCombo"));
@@ -168,7 +169,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
         if (!guardarConfiguracionAvanzada())
             return;
         settings.setValue("darkMode", m_darkModeSwitch->isChecked());
-        settings.setValue("generacion/dias", m_spinDias->value());
+        PreferenciasGeneracion::guardarDias(m_spinDias->value());
         settings.setValue("generacion/aulaFija", m_checkAulaFija->isChecked());
         PreferenciasGeneracion::guardarMaxAnios(m_comboMaxAnios->currentData().toInt());
         accept();
@@ -181,7 +182,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
     // Días y aula fija son preferencias de la interfaz (QSettings); la duración
     // se lee del núcleo cuando se inyecta con `setNucleoDatos`.
     QSettings settingsUi(kOrganizacion, kAplicacion);
-    m_spinDias->setValue(qBound(1, settingsUi.value("generacion/dias", 5).toInt(), 7));
+    m_spinDias->setValue(PreferenciasGeneracion::dias());
     m_checkAulaFija->setChecked(settingsUi.value("generacion/aulaFija", true).toBool());
 
     const int maxAnios = PreferenciasGeneracion::maxAnios();
