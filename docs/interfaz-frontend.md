@@ -905,10 +905,12 @@ control de celda (32 px) más el relleno del ítem y que quede centrado, y `apli
 negro en el tema claro.
 
 **Cableado (`MainWindow`):** el `InternalClient` se guarda como miembro y se inyecta en las vistas;
-en `setNucleoDatos` se lo reenvía a la vista de generación con el `NucleoDatos*`. Al recibir
-`horarioGenerado`, la ventana llama a `ScheduleVisualizationWidget::loadSchedules(...)` y salta a la
-sección de visualización para que el horario quede cargado y editable. La carpeta de destino se
-obtiene de `ScheduleVisualizationWidget::schedulesDirectory()`.
+en `setNucleoDatos` se lo reenvía a la vista de generación y a la de visualización con el
+`NucleoDatos*`. Al recibir `horarioGenerado`, la ventana llama a
+`ScheduleVisualizationWidget::loadSchedules(...)`, fija la ruta con
+`setCurrentSchedulePath(ruta)` y salta a la sección de visualización para que el horario quede
+cargado y editable. La carpeta de destino se obtiene de
+`ScheduleVisualizationWidget::schedulesDirectory()`.
 
 **Visualización dirigida por datos (`dialogs/`):** el documento que consumen los diálogos de horarios
 lleva, además de `teachers`/`years` y `_meta`, un bloque **`_cuadricula`** con la rejilla con la que se
@@ -946,6 +948,25 @@ entero y anota la franja agarrada (`grab`); al soltarlo se calcula
 `toSlot = (franja bajo el puntero en la celda destino) − grab`, de modo que el bloque cae donde se ve.
 Antes se usaba la franja del puntero como primera franja del bloque, así que agarrarlo por su segunda
 franja lo dejaba una franja más abajo y el intercambio parecía no producirse.
+
+**Edición manual de clases.** El visor incorpora una barra con **Agregar clase**, **Editar**,
+**Eliminar**, **Deshacer** y **Guardar cambios**; un **doble clic** sobre un bloque abre el editor.
+El editor permite cambiar materia, docente y aula, o agregar una clase eligiendo sección, día,
+franja y duración (1 o 2 franjas). En una clase existente el día, la franja y la duración quedan
+fijos: para moverla se usa el arrastrar/soltar ya descrito. Las **secciones son la fuente
+canónica** y los horarios de los docentes se reconstruyen desde ellas después de cada edición
+(`ScheduleEditing::reconstruirDocentes`), de modo que una clase no aparece duplicada ni
+desincronizada. La validación (`dialogs/schedule_editing.hpp`) comprueba sección, docente, aula,
+turno/receso y multi-franja contra el documento, y disponibilidad del docente y tipo de aula contra
+`NucleoDatos`. Los errores estructurales (falta un campo, franja inválida, sección ocupada al
+agregar) bloquean; los choques sobreescribibles (docente/aula ocupados, disponibilidad, tipo de
+aula) se muestran y se confirman antes de guardar. Los bloques con choque se marcan en rojo/ámbar
+y la barra muestra el contador. El guardado escribe el **mismo JSON** con `QSaveFile`, crea un
+respaldo con marca de tiempo antes de sobrescribir y pide **Guardar como…** si el documento no
+vino de un archivo; al cerrar con cambios pendientes se ofrece Guardar/Descartar/Cancelar. El
+botón **Deshacer** mantiene una pila de snapshots (máximo 20). Todo está cubierto por
+`test_schedule_editing`, `test_horario_archivo`, `test_schedule_block_dialog` y
+`test_schedule_editor_integration`.
 
 El conversor `aFormatoVisualizacion` está cubierto por el test `test_frontend_conversion`
 (`test/frontend/test_conversion_entrada.cpp`, target añadido en `test/CMakeLists.txt` cuando existen

@@ -261,9 +261,16 @@ errores se confunden con fallos del motor.
 | **QA-VIS-06** | Archivo inválido | Carga un `.json` que no es un horario | Aviso claro; la vista anterior no se rompe |
 | **QA-VIS-07** | Mover una clase | Arrastra una clase a una franja libre | Se mueve; los bloques de dos franjas se mueven enteros |
 | **QA-VIS-08** | Movimiento imposible | Suelta sobre una franja ocupada o donde el bloque se partiría | «Conflicto de horario» o «El destino partiría una clase», con qué hacer |
-| **QA-VIS-09** | Persistencia del movimiento | Mueve, cierra y vuelve a cargar | Se conserva **o** se descarta con aviso; nunca a medias |
+| **QA-VIS-09** | Persistencia del movimiento | Mueve, pulsa **Guardar cambios**, cierra y vuelve a cargar | Se conserva en el mismo JSON; si se descarta, se avisa y se revierte |
 | **QA-VIS-10** | Regenerar | Genera otra vez y mira Visualización | Se refresca con el horario nuevo, sin restos del anterior |
 | **QA-VIS-11** | Cancha | Busca las clases de Educación Física en los 24 cursos | Nunca hay más de **dos** cursos en la cancha en la misma franja (aula de capacidad 88, 2 grupos simultáneos) |
+| **QA-VIS-12** | Cambiar docente | Doble clic en una clase, cambia el docente, guarda y recarga | La sección y el horario del docente nuevo quedan sincronizados; el anterior deja de tenerla |
+| **QA-VIS-13** | Agregar clase | **Agregar clase**, elige sección/día/franja/materia/docente/aula y guarda | Aparece en la sección y en el docente; se conserva al recargar |
+| **QA-VIS-14** | Eliminar clase | Selecciona una clase y pulsa **Eliminar** | Desaparece de la sección y del docente tras confirmar y guardar |
+| **QA-VIS-15** | Conflicto sobreescribible | Asigna un docente/aula ocupados o sin disponibilidad | Estado «Revisar»; al guardar pide confirmación; el bloque queda marcado en la rejilla |
+| **QA-VIS-16** | Deshacer | Cambia una clase y pulsa **Deshacer** | Vuelve al estado anterior y **Guardar** se deshabilita si coincide con el último guardado |
+| **QA-VIS-17** | Cierre con cambios | Edita y cierra la ventana sin guardar | Pregunta Guardar / Descartar / Cancelar; Cancelar mantiene la ventana |
+| **QA-VIS-18** | Respaldo | Guarda una edición sobre un JSON existente | Se crea un archivo `*_respaldo_*` con el contenido anterior |
 
 ### 6.6 Configuración
 
