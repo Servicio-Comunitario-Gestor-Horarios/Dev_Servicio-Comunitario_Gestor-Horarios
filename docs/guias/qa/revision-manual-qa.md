@@ -217,8 +217,10 @@ errores se confunden con fallos del motor.
 | **QA-DOC-09** | Turno/plan/año opcionales | Edita un docente y cambia Turno, Plan y Año preferencial | Se guardan como valores iniciales; no alteran sus materias |
 | **QA-DOC-10** | Búsqueda | Si la tabla tiene buscador, filtra por cédula, nombre y email | Filtra en caliente; sin coincidencias queda vacía sin error |
 | **QA-DOC-11** | Materia por plan | `Gestionar titulares`: elige `Matemática — 31059` en un docente | Se guarda y se muestra con el plan; en la generación solo es candidato en cursos del plan 31059 |
-| **QA-DOC-12** | Misma materia en dos planes | Elige `Matemática — 31059` como titular y `Matemática — 31060` como suplente | Se permite; la misma materia sin sufijo sigue valiendo para cualquier plan |
+| **QA-DOC-12** | Misma materia en dos planes | Elige `Matemática — 31059` como titular y `Matemática — 31060` como suplente | Se permite; cada asignación queda ligada a su plan y ya no existe la variante sin sufijo |
 | **QA-DOC-13** | Rejilla con acto | Abre un docente con turno que tenga Acto cívico en posición 0 | La primera fila es el acto (`07:00–07:10`) y la franja 1 empieza a las `07:10`, no a las `07:00` |
+| **QA-DOC-14** | Selector sin planes | Con cero planes, pulsa `Gestionar titulares` | Avisa de que no hay materias en planes y no abre un selector vacío |
+| **QA-DOC-15** | Materia heredada sin plan | Abre un docente con una fila `Materia — (sin plan)` | Se muestra marcada; se puede quitar o reasignar dentro de un plan, pero no volver a crear sin plan |
 
 ### 6.3 Aulas y Asignaturas
 
@@ -233,6 +235,8 @@ errores se confunden con fallos del motor.
 | **QA-ASG-04** | Buscador de materias | En el plan, busca `Matem` en «Materias disponibles» | Filtra correctamente con acentos y mayúsculas |
 | **QA-ASG-05** | Horas por año | En un plan, pon `Matemática` con 4 h en 1.º, 5 h en 2.º y 0 en 3.º | Se guarda la materia en 1.º y 2.º con horas distintas; 3.º no crea fila |
 | **QA-ASG-06** | Años sin materias | Deja 1.º y 3.º con materias, pero 2.º en 0 | El formulario rechaza el plan: «no puede tener años sin materias» |
+| **QA-ASG-07** | Quitar materia usada | En un plan, quita `Matemática`, que un docente imparte en ese plan | Se rechaza con el nombre de la materia y los docentes afectados; el plan no cambia |
+| **QA-ASG-08** | Eliminar plan con docentes | Elimina un plan con asignaciones docente-materia | El aviso de cascada incluye esas asignaciones y desaparecen con el plan |
 
 ### 6.4 Generación de horario
 

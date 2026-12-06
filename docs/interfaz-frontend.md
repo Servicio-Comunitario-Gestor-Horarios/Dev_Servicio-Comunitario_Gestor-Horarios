@@ -129,8 +129,11 @@ bool esquemaEsperado(QSqlDatabase& db, QString* motivo = nullptr); // tablas, ob
 aplica el catálogo completo (`Migracion::aplicarPaso`) y fija `user_version` en una sola transacción;
 si algo falla, revierte. La versión **9** añade el ámbito de plan a la cualificación docente-materia:
 `Profesor_Materia.codigo_PlanEstudio` y la tabla versionada `Profesor_Materia_Suplente`, ambas con
-`codigo_PlanEstudio` (`''` = cualquier plan). La migración v8→v9 reconstruye esas dos tablas y copia
-todas las asignaciones existentes con `''`, por lo que conservan su comportamiento. La v10 cambia la
+`codigo_PlanEstudio` (`''` = fila heredada de «cualquier plan»). La migración v8→v9 reconstruye esas
+dos tablas y copia todas las asignaciones existentes con `''`, por lo que conservan su comportamiento.
+La interfaz ya no ofrece la entrada global: toda asignación nueva exige un plan y que la materia
+pertenezca a él; `''` solo sobrevive en filas migradas o de datos de ejemplo, que se muestran como
+«(sin plan)» para poder retirarlas. La v10 cambia la
 PK de `PlanEstudio_Materia` a `(plan, materia, curso)`, permitiendo horas distintas por año para la
 misma materia; los planes antiguos en modo global se expanden a 1.º–5.º. El catálogo
 esperado incluye, **por nombre**, las tablas y sus columnas, el índice y los dos disparadores,
