@@ -501,10 +501,11 @@ void TeacherListWidget::construirRejillas()
             fila.receso = false;
             fila.turno = turno.nombre;
             fila.slot = slot;
-            fila.inicioSlot = turno.inicio.addSecs(slot * duracion * 60);
-            fila.finSlot = fila.inicioSlot.addSecs(duracion * 60);
-
+            // La rejilla guarda y muestra la HORA REAL del bloque: los eventos ya
+            // transcurridos desplazan las franjas siguientes.
             const QTime finReal = horaReal.addSecs(duracion * 60);
+            fila.inicioSlot = horaReal;
+            fila.finSlot = finReal;
             fila.etiqueta = QStringLiteral("%1 - %2")
                                 .arg(horaReal.toString(QStringLiteral("HH:mm")),
                                      finReal.toString(QStringLiteral("HH:mm")));

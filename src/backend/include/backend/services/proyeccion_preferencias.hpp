@@ -4,10 +4,12 @@
  * @file proyeccion_preferencias.hpp
  * @brief Rejilla compartida y proyección reloj → franja de las preferencias (RF-3 de la 013).
  *
- * Puro: sin E/S, sin reloj y sin OR-Tools. La rejilla —el inicio de cada turno y la duración
- * de la hora académica— es la MISMA para la disponibilidad y para las preferencias, así que
- * `slotsDeFranja` solo se queda con los bloques que caben ENTEROS dentro de un rango de reloj,
- * recorre todos los turnos del día y no se corta por los eventos del turno.
+ * Puro: sin E/S, sin reloj y sin OR-Tools. La rejilla —el inicio de cada turno, la duración
+ * de la hora académica y la duración de los eventos del turno— es la MISMA para la
+ * disponibilidad y para las preferencias. `slotsDeFranja` usa la HORA REAL de cada bloque:
+ * los eventos posteriores a una franja desplazan las franjas siguientes, de modo que solo se
+ * queda con los bloques que caben ENTEROS dentro de un rango de reloj y recorre todos los
+ * turnos del día.
  */
 
 #include <QString>
@@ -28,6 +30,7 @@ struct TurnoProyectado {
     QTime   fin;
     int     numSlots = 0;
     int     offset = 0;
+    QVector<EventoDTO> eventos;   ///< Eventos del turno, para calcular la hora real.
 };
 
 /// Ordena los turnos por hora de inicio y calcula el offset de slots de cada uno: los slots
@@ -36,11 +39,12 @@ QVector<TurnoProyectado> ordenarTurnos(const QVector<TurnoDTO>& turnos);
 
 /// Slots absolutos del día cubiertos por `franja`.
 ///
-/// Cada bloque se ancla en el `inicio` de su turno y avanza en pasos de `duracionMinutos`; solo
-/// se emite si cae ÍNTEGRAMENTE dentro del rango (`[inicio, fin) ⊆ [franja.inicio, franja.fin)`).
-/// Recorre TODOS los turnos (una franja puede abarcar mañana y tarde), no recorta el rango entre
-/// turnos y los eventos no desplazan ni cortan la rejilla. Es la misma semántica de la
-/// disponibilidad: la franja contiene un bloque completo.
+/// Cada bloque se ancla en el `inicio` de su turno y avanza en pasos de `duracionMinutos`,
+/// sumando la duración de los eventos ya transcurridos: el bloque `k` empieza a la hora real
+/// `inicio + k·duracionMinutos + Σ eventos con despues_de_slot ≤ k`. Solo se emite si cae
+/// ÍNTEGRAMENTE dentro del rango (`[inicio, fin) ⊆ [franja.inicio, franja.fin)`). Recorre TODOS
+/// los turnos (una franja puede abarcar mañana y tarde) y no recorta el rango entre turnos. Es
+/// la misma semántica de la disponibilidad: la franja contiene un bloque completo en hora real.
 QVector<int> slotsDeFranja(const FranjaHoraria& franja,
                            const QVector<TurnoProyectado>& turnos,
                            int duracionMinutos);

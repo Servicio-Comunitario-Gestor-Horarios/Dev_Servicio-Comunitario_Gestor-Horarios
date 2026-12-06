@@ -9,8 +9,16 @@ QVector<TurnoProyectado> ordenarTurnos(const QVector<TurnoDTO>& turnos)
 {
     QVector<TurnoProyectado> ordenados;
     ordenados.reserve(turnos.size());
-    for (const TurnoDTO& t : turnos)
-        ordenados.append(TurnoProyectado{t.nombre, t.inicio, t.fin, t.numSlots, 0});
+    for (const TurnoDTO& t : turnos) {
+        TurnoProyectado proyectado;
+        proyectado.nombre   = t.nombre;
+        proyectado.inicio   = t.inicio;
+        proyectado.fin      = t.fin;
+        proyectado.numSlots = t.numSlots;
+        proyectado.offset   = 0;
+        proyectado.eventos  = t.eventos;
+        ordenados.append(proyectado);
+    }
 
     std::sort(ordenados.begin(), ordenados.end(),
               [](const TurnoProyectado& a, const TurnoProyectado& b) {
@@ -36,8 +44,15 @@ QVector<int> slotsDeFranja(const FranjaHoraria& franja,
     const int paso = duracionMinutos * 60;
     for (const TurnoProyectado& t : turnos) {
         for (int k = 0; k < t.numSlots; ++k) {
-            const QTime bloqueInicio = t.inicio.addSecs(k * paso);
-            const QTime bloqueFin    = bloqueInicio.addSecs(paso);
+            // Hora real del bloque: los eventos ya transcurridos lo desplazan.
+            int desplazamiento = 0;
+            for (const EventoDTO& evento : t.eventos)
+                if (evento.duracion > 0 && evento.despuesDeSlot <= k)
+                    desplazamiento += evento.duracion;
+
+            const QTime bloqueInicio =
+                t.inicio.addSecs(k * paso + desplazamiento * 60);
+            const QTime bloqueFin = bloqueInicio.addSecs(paso);
             if (bloqueInicio >= franja.inicio && bloqueFin <= franja.fin)
                 listaSlots.append(t.offset + k);
         }

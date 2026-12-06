@@ -519,8 +519,10 @@ private slots:
     void preferenciasSeConstruyenDesdeLosDatos()
     {
         DatosDominio datos = dominioCompleto();
+        // 07:00–08:20 cubre los dos primeros bloques REALES: el 0 va de 07:00 a 07:35
+        // y el 1 empieza a las 07:45 por el receso de 10 minutos.
         datos.docentes[0].preferencias = {
-            preferencia(1, QTime(7, 0), QTime(8, 10), SentidoPreferencia::Evitada)};
+            preferencia(1, QTime(7, 0), QTime(8, 20), SentidoPreferencia::Evitada)};
 
         const auto resultado = construirEntradaCompleta(datos, parametros(), 35, ahoraFijo());
         QVERIFY2(resultado.ok, qPrintable(resultado.mensajeError));
@@ -572,7 +574,7 @@ private slots:
         {
             DatosDominio datos = dominioCompleto();
             datos.docentes[0].preferencias = {
-                preferencia(1, QTime(7, 0), QTime(8, 10), SentidoPreferencia::Preferida)};
+                preferencia(1, QTime(7, 0), QTime(8, 20), SentidoPreferencia::Preferida)};
 
             const auto resultado =
                 construirEntradaCompleta(datos, conPreset, 35, ahoraFijo());

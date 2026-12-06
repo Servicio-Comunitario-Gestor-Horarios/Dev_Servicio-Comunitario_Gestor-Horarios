@@ -125,6 +125,9 @@ if(TARGET backend)
 	# Rejilla compartida y proyección reloj → franja de las preferencias (013 T2).
 	add_gtest(test_proyeccion_preferencias backend/test_proyeccion_preferencias.cpp backend)
 
+	# La rejilla usa la hora real: los eventos del turno desplazan los bloques.
+	add_qtest(test_rejilla_horas_reales backend/test_rejilla_horas_reales.cpp backend)
+
 	# Servicio de preferencias horarias del docente (012 T3).
 	add_qtest(test_servicio_preferencias
 				backend/test_servicio_preferencias.cpp

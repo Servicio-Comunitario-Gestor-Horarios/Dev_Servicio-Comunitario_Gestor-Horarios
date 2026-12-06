@@ -13,7 +13,8 @@
 ///
 /// Fijan la unidad de la preferencia proyectada —día de la GENERACIÓN (0 = lunes) y slots
 /// absolutos del día—, la regla de la franja (bloque ENTERO dentro del rango, todos los turnos,
-/// los eventos no cortan) y los tres motivos de no aplicada con precedencia (c) > (a) > (b).
+/// los eventos desplazan los bloques posteriores) y los tres motivos de no aplicada con
+/// precedencia (c) > (a) > (b).
 namespace {
 
 /// Escenario de reloj de la rejilla: mañana 07:00–11:00 (4 franjas de 60 min, slots 0–3) y
@@ -244,10 +245,15 @@ TEST(TestProyeccionPreferencias, rejilla_cruceEntreTurnosAcumulaMananaYTarde)
     EXPECT_TRUE(slotsDeFranja(franja(1, 7, 16), turnos, 60) == QVector<int>({0, 1, 2, 3, 4, 5, 6}));
 }
 
-TEST(TestProyeccionPreferencias, rejilla_elEventoNoCortaNiDesplazaLaRejilla)
+TEST(TestProyeccionPreferencias, rejilla_elEventoDesplazaLosBloquesPosteriores)
 {
     DatosDominio datos = datosBase();
-    // Receso tras la franja 2 del turno de la mañana: 09:00–09:15 (no corta el rango).
+    // La ventana debe admitir las 4 franjas de 60 min más el receso de 15.
+    for (TurnoDTO& turno : datos.turnos)
+        if (turno.nombre == QStringLiteral("manana"))
+            turno.fin = QTime(11, 15);
+
+    // Receso tras la franja 2 del turno de la mañana: 09:00–09:15.
     EventoDTO receso;
     receso.nombre = QStringLiteral("Receso");
     receso.despuesDeSlot = 2;
@@ -261,12 +267,18 @@ TEST(TestProyeccionPreferencias, rejilla_elEventoNoCortaNiDesplazaLaRejilla)
 
     const QVector<TurnoProyectado> turnos = ordenarTurnos(datos.turnos);
 
-    // El rango que abarca el evento alcanza todas las franjas del turno.
-    EXPECT_TRUE(slotsDeFranja(franja(1, 7, 11), turnos, 60) == QVector<int>({0, 1, 2, 3}));
-    // Y la rejilla no se desplaza: la franja 2 sigue siendo 09:00–10:00 y la 3, 10:00–11:00.
-    EXPECT_TRUE(slotsDeFranja(franja(1, 9, 10), turnos, 60) == QVector<int>({2}));
-    EXPECT_TRUE(slotsDeFranja(FranjaHoraria{1, QTime(9, 15), QTime(10, 15)}, turnos, 60)
-                    .isEmpty());
+    // Los bloques anteriores al receso conservan su hora.
+    EXPECT_TRUE(slotsDeFranja(franja(1, 7, 9), turnos, 60) == QVector<int>({0, 1}));
+    // El bloque 2 pasa a 09:15–10:15: el rango nominal 09:00–10:00 ya no lo cubre.
+    EXPECT_TRUE(slotsDeFranja(franja(1, 9, 10), turnos, 60).isEmpty());
+    EXPECT_TRUE(slotsDeFranja(FranjaHoraria{1, QTime(9, 15), QTime(10, 15)}, turnos, 60) ==
+                QVector<int>({2}));
+    // El bloque 3 pasa a 10:15–11:15.
+    EXPECT_TRUE(slotsDeFranja(FranjaHoraria{1, QTime(10, 15), QTime(11, 15)}, turnos, 60) ==
+                QVector<int>({3}));
+    // El rango real completo contiene los cuatro bloques.
+    EXPECT_TRUE(slotsDeFranja(FranjaHoraria{1, QTime(7, 0), QTime(11, 15)}, turnos, 60) ==
+                QVector<int>({0, 1, 2, 3}));
 }
 
 // ─── Filtro de día ────────────────────────────────────────────────────────────
