@@ -36,6 +36,17 @@ bool crearPlan(QSqlDatabase& db, const QString& codigo)
     return query.exec();
 }
 
+bool vincularMateriaAPlan(QSqlDatabase& db, const QString& codigo, int idMateria)
+{
+    QSqlQuery query(db);
+    query.prepare(QStringLiteral(
+        "INSERT INTO PlanEstudio_Materia (codigo_PlanEstudio, id_Materia, curso, horas) "
+        "VALUES (:codigo, :idMateria, 1, 4)"));
+    query.bindValue(QStringLiteral(":codigo"), codigo);
+    query.bindValue(QStringLiteral(":idMateria"), idMateria);
+    return query.exec();
+}
+
 } // namespace
 
 class TestServicioProfesor : public QObject {
@@ -76,6 +87,11 @@ private slots:
         f.inicio = QTime(hIni, mIni);
         f.fin    = QTime(hFin, mFin);
         return f;
+    }
+
+    bool crearPlanConMateria(const QString& codigo, int idMateria) {
+        return crearPlan(m_dbManager->database(), codigo)
+            && vincularMateriaAPlan(m_dbManager->database(), codigo, idMateria);
     }
 
     // ─── crearProfesor ──────────────────────────────────────────────────────
@@ -300,8 +316,9 @@ private slots:
 
         auto materia = m_servicioMaterias->crearMateria("Materia Cascada", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
-        QVERIFY(m_servicio->asignarMateria("P-900", materia.valor.id));
-        QVERIFY(m_servicio->asignarMateriaSuplente("P-900", materia.valor.id));
+        QVERIFY(crearPlanConMateria("31059", materia.valor.id));
+        QVERIFY(m_servicio->asignarMateria("P-900", materia.valor.id, "31059"));
+        QVERIFY(m_servicio->asignarMateriaSuplente("P-900", materia.valor.id, "31059"));
 
         QVERIFY(m_servicio->eliminarProfesor("P-900"));
 
@@ -572,14 +589,16 @@ private slots:
 
         auto materia = m_servicioMaterias->crearMateria("Álgebra", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
+        QVERIFY(crearPlanConMateria("31059", materia.valor.id));
 
-        QVERIFY(m_servicio->asignarMateria("P-1700", materia.valor.id));
+        QVERIFY(m_servicio->asignarMateria("P-1700", materia.valor.id, "31059"));
 
         auto obtenido = m_servicio->obtenerProfesor("P-1700");
         QVERIFY(obtenido.ok);
         QCOMPARE(obtenido.valor.materias.size(), 1);
         QCOMPARE(obtenido.valor.materias[0].id, materia.valor.id);
         QCOMPARE(obtenido.valor.materias[0].nombre, QString("Álgebra"));
+        QCOMPARE(obtenido.valor.materias[0].plan, QString("31059"));
     }
 
     void asignarMateria_idempotente() {
@@ -588,35 +607,56 @@ private slots:
 
         auto materia = m_servicioMaterias->crearMateria("Física", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
+        QVERIFY(crearPlanConMateria("31059", materia.valor.id));
 
-        QVERIFY(m_servicio->asignarMateria("P-1800", materia.valor.id));
-        QVERIFY(m_servicio->asignarMateria("P-1800", materia.valor.id));
+        QVERIFY(m_servicio->asignarMateria("P-1800", materia.valor.id, "31059"));
+        QVERIFY(m_servicio->asignarMateria("P-1800", materia.valor.id, "31059"));
 
         auto obtenido = m_servicio->obtenerProfesor("P-1800");
         QVERIFY(obtenido.ok);
         QCOMPARE(obtenido.valor.materias.size(), 1); // No duplicado
     }
 
-    void asignarMateria_conPlan_seCargaYSeDistingueDelGlobal() {
+    void asignarMateria_conPlan_seCarga() {
         QVERIFY(m_servicio->crearProfesor(
             "P-1850", "Dr. Plan", "plan@uni.edu").ok);
         auto materia = m_servicioMaterias->crearMateria("Matemática", QString(),
                                                         m_idTipoAula);
         QVERIFY(materia.ok);
-        QVERIFY(crearPlan(m_dbManager->database(), QStringLiteral("31059")));
+        QVERIFY(crearPlanConMateria("31059", materia.valor.id));
 
         QVERIFY(m_servicio->asignarMateria("P-1850", materia.valor.id,
                                            QStringLiteral("31059")));
-        QVERIFY(m_servicio->asignarMateria("P-1850", materia.valor.id));
 
         const auto obtenido = m_servicio->obtenerProfesor("P-1850");
         QVERIFY(obtenido.ok);
-        QCOMPARE(obtenido.valor.materias.size(), 2);
-        QSet<QString> planes;
-        for (const MateriaAsignadaDTO& m : obtenido.valor.materias)
-            planes.insert(m.plan);
-        QVERIFY(planes.contains(QStringLiteral("31059")));
-        QVERIFY(planes.contains(QString()));
+        QCOMPARE(obtenido.valor.materias.size(), 1);
+        QCOMPARE(obtenido.valor.materias.first().plan, QStringLiteral("31059"));
+    }
+
+    void asignarMateria_sinPlan_falla() {
+        QVERIFY(m_servicio->crearProfesor(
+            "P-1851", "Dr. Sin Plan", "sin-plan@uni.edu").ok);
+        auto materia = m_servicioMaterias->crearMateria("Matemática sin plan", QString(),
+                                                        m_idTipoAula);
+        QVERIFY(materia.ok);
+        QVERIFY(crearPlanConMateria("31059", materia.valor.id));
+
+        QVERIFY(!m_servicio->asignarMateria("P-1851", materia.valor.id, QString()));
+        QVERIFY(m_servicio->obtenerProfesor("P-1851").valor.materias.isEmpty());
+    }
+
+    void asignarMateria_materiaFueraDelPlan_falla() {
+        QVERIFY(m_servicio->crearProfesor(
+            "P-1852", "Dr. Fuera", "fuera@uni.edu").ok);
+        auto enPlan = m_servicioMaterias->crearMateria("En plan", QString(), m_idTipoAula);
+        auto fuera = m_servicioMaterias->crearMateria("Fuera de plan", QString(),
+                                                      m_idTipoAula);
+        QVERIFY(enPlan.ok && fuera.ok);
+        QVERIFY(crearPlanConMateria("31059", enPlan.valor.id));
+
+        QVERIFY(!m_servicio->asignarMateria("P-1852", fuera.valor.id, "31059"));
+        QVERIFY(m_servicio->obtenerProfesor("P-1852").valor.materias.isEmpty());
     }
 
     void asignarMateria_planInexistente_falla() {
@@ -637,8 +677,8 @@ private slots:
         auto materia = m_servicioMaterias->crearMateria("Física 2", QString(),
                                                         m_idTipoAula);
         QVERIFY(materia.ok);
-        QVERIFY(crearPlan(m_dbManager->database(), QStringLiteral("31059")));
-        QVERIFY(crearPlan(m_dbManager->database(), QStringLiteral("31060")));
+        QVERIFY(crearPlanConMateria("31059", materia.valor.id));
+        QVERIFY(crearPlanConMateria("31060", materia.valor.id));
 
         MateriaAsignadaDTO primera;
         primera.id = materia.valor.id;
@@ -654,14 +694,31 @@ private slots:
         QCOMPARE(obtenido.valor.materias.size(), 2);
     }
 
+    void reemplazarMaterias_sinPlan_falla() {
+        QVERIFY(m_servicio->crearProfesor(
+            "P-1871", "Dr. Reemplazo", "reemplazo@uni.edu").ok);
+        auto materia = m_servicioMaterias->crearMateria("Sin plan reemplazo", QString(),
+                                                        m_idTipoAula);
+        QVERIFY(materia.ok);
+        QVERIFY(crearPlanConMateria("31059", materia.valor.id));
+
+        MateriaAsignadaDTO sinPlan;
+        sinPlan.id = materia.valor.id;
+
+        QString error;
+        QVERIFY(!m_servicio->reemplazarMaterias("P-1871", {sinPlan}, error));
+        QVERIFY(!error.isEmpty());
+        QVERIFY(m_servicio->obtenerProfesor("P-1871").valor.materias.isEmpty());
+    }
+
     void quitarMateria_conPlan_borraSoloEsePlan() {
         QVERIFY(m_servicio->crearProfesor(
             "P-1880", "Dr. Plan", "plan4@uni.edu").ok);
         auto materia = m_servicioMaterias->crearMateria("Química 2", QString(),
                                                         m_idTipoAula);
         QVERIFY(materia.ok);
-        QVERIFY(crearPlan(m_dbManager->database(), QStringLiteral("31059")));
-        QVERIFY(crearPlan(m_dbManager->database(), QStringLiteral("31060")));
+        QVERIFY(crearPlanConMateria("31059", materia.valor.id));
+        QVERIFY(crearPlanConMateria("31060", materia.valor.id));
 
         QVERIFY(m_servicio->asignarMateria("P-1880", materia.valor.id,
                                            QStringLiteral("31059")));
@@ -679,9 +736,10 @@ private slots:
         auto materia = m_servicioMaterias->crearMateria("Química", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
 
-        QVERIFY(!m_servicio->asignarMateria("", materia.valor.id));
-        QVERIFY(!m_servicio->asignarMateria("P-1900", 0));
-        QVERIFY(!m_servicio->asignarMateria("P-1900", -1));
+        QVERIFY(!m_servicio->asignarMateria("", materia.valor.id, "31059"));
+        QVERIFY(!m_servicio->asignarMateria("P-1900", 0, "31059"));
+        QVERIFY(!m_servicio->asignarMateria("P-1900", -1, "31059"));
+        QVERIFY(!m_servicio->asignarMateria("P-1900", materia.valor.id, ""));
     }
 
     void asignarMateriaPorNombre_exitoso() {
@@ -690,26 +748,42 @@ private slots:
 
         auto materia = m_servicioMaterias->crearMateria("Cálculo", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
+        QVERIFY(crearPlanConMateria("31059", materia.valor.id));
 
-        QVERIFY(m_servicio->asignarMateriaPorNombre("P-2000", "Cálculo"));
+        QVERIFY(m_servicio->asignarMateriaPorNombre("P-2000", "Cálculo", "31059"));
 
         auto obtenido = m_servicio->obtenerProfesor("P-2000");
         QVERIFY(obtenido.ok);
         QCOMPARE(obtenido.valor.materias.size(), 1);
         QCOMPARE(obtenido.valor.materias[0].nombre, QString("Cálculo"));
+        QCOMPARE(obtenido.valor.materias[0].plan, QString("31059"));
     }
 
     void asignarMateriaPorNombre_inexistente_falla() {
         QVERIFY(m_servicio->crearProfesor(
             "P-2100", "Dr. X", "x@uni.edu").ok);
+        QVERIFY(crearPlan(m_dbManager->database(), QStringLiteral("31059")));
 
-        QVERIFY(!m_servicio->asignarMateriaPorNombre("P-2100", "NoExiste"));
+        QVERIFY(!m_servicio->asignarMateriaPorNombre("P-2100", "NoExiste", "31059"));
     }
 
     void asignarMateriaPorNombre_parametrosInvalidos_falla() {
-        QVERIFY(!m_servicio->asignarMateriaPorNombre("", "X"));
-        QVERIFY(!m_servicio->asignarMateriaPorNombre("P-X", ""));
-        QVERIFY(!m_servicio->asignarMateriaPorNombre("P-X", "   "));
+        QVERIFY(!m_servicio->asignarMateriaPorNombre("", "X", "31059"));
+        QVERIFY(!m_servicio->asignarMateriaPorNombre("P-X", "", "31059"));
+        QVERIFY(!m_servicio->asignarMateriaPorNombre("P-X", "   ", "31059"));
+    }
+
+    void asignarMateriaPorNombre_sinPlan_falla() {
+        QVERIFY(m_servicio->crearProfesor(
+            "P-2101", "Dr. X", "x2@uni.edu").ok);
+        auto materia = m_servicioMaterias->crearMateria("Sin plan nombre", QString(),
+                                                        m_idTipoAula);
+        QVERIFY(materia.ok);
+        QVERIFY(crearPlanConMateria("31059", materia.valor.id));
+
+        QVERIFY(!m_servicio->asignarMateriaPorNombre("P-2101", "Sin plan nombre",
+                                                    QString()));
+        QVERIFY(m_servicio->obtenerProfesor("P-2101").valor.materias.isEmpty());
     }
 
     void quitarMateria_exitoso() {
@@ -719,11 +793,13 @@ private slots:
         auto m1 = m_servicioMaterias->crearMateria("Mat A", QString(), m_idTipoAula);
         auto m2 = m_servicioMaterias->crearMateria("Mat B", QString(), m_idTipoAula);
         QVERIFY(m1.ok && m2.ok);
+        QVERIFY(crearPlanConMateria("31059", m1.valor.id));
+        QVERIFY(vincularMateriaAPlan(m_dbManager->database(), "31059", m2.valor.id));
 
-        QVERIFY(m_servicio->asignarMateria("P-2200", m1.valor.id));
-        QVERIFY(m_servicio->asignarMateria("P-2200", m2.valor.id));
+        QVERIFY(m_servicio->asignarMateria("P-2200", m1.valor.id, "31059"));
+        QVERIFY(m_servicio->asignarMateria("P-2200", m2.valor.id, "31059"));
 
-        QVERIFY(m_servicio->quitarMateria("P-2200", m1.valor.id));
+        QVERIFY(m_servicio->quitarMateria("P-2200", m1.valor.id, "31059"));
 
         auto obtenido = m_servicio->obtenerProfesor("P-2200");
         QVERIFY(obtenido.ok);
@@ -737,8 +813,9 @@ private slots:
 
         auto materia = m_servicioMaterias->crearMateria("Sin Asignar", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
+        QVERIFY(crearPlanConMateria("31059", materia.valor.id));
 
-        QVERIFY(!m_servicio->quitarMateria("P-2300", materia.valor.id));
+        QVERIFY(!m_servicio->quitarMateria("P-2300", materia.valor.id, "31059"));
     }
 
     void quitarMateria_parametrosInvalidos_falla() {
@@ -753,9 +830,11 @@ private slots:
         auto m1 = m_servicioMaterias->crearMateria("A", QString(), m_idTipoAula);
         auto m2 = m_servicioMaterias->crearMateria("B", QString(), m_idTipoAula);
         QVERIFY(m1.ok && m2.ok);
+        QVERIFY(crearPlanConMateria("31059", m1.valor.id));
+        QVERIFY(vincularMateriaAPlan(m_dbManager->database(), "31059", m2.valor.id));
 
-        QVERIFY(m_servicio->asignarMateria("P-2400", m1.valor.id));
-        QVERIFY(m_servicio->asignarMateria("P-2400", m2.valor.id));
+        QVERIFY(m_servicio->asignarMateria("P-2400", m1.valor.id, "31059"));
+        QVERIFY(m_servicio->asignarMateria("P-2400", m2.valor.id, "31059"));
 
         QVERIFY(m_servicio->limpiarMaterias("P-2400"));
 
@@ -809,7 +888,8 @@ private slots:
 
         auto materia = m_servicioMaterias->crearMateria("Mat", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
-        QVERIFY(m_servicio->asignarMateria("P-2500", materia.valor.id));
+        QVERIFY(crearPlanConMateria("31059", materia.valor.id));
+        QVERIFY(m_servicio->asignarMateria("P-2500", materia.valor.id, "31059"));
 
         auto profesores = m_servicio->obtenerTodosParaSolver();
         QCOMPARE(profesores.size(), 2);
@@ -886,10 +966,12 @@ private slots:
         auto mat1 = m_servicioMaterias->crearMateria("Historia", QString(), m_idTipoAula);
         auto mat2 = m_servicioMaterias->crearMateria("Geografía", QString(), m_idTipoAula);
         QVERIFY(mat1.ok && mat2.ok);
+        QVERIFY(crearPlanConMateria("31059", mat1.valor.id));
+        QVERIFY(vincularMateriaAPlan(m_dbManager->database(), "31059", mat2.valor.id));
 
-        QVERIFY(m_servicio->asignarMateriaSuplente("P-2800", mat1.valor.id));
-        QVERIFY(m_servicio->asignarMateriaSuplente("P-2800", mat2.valor.id));
-        QVERIFY(m_servicio->asignarMateriaSuplente("P-2800", mat1.valor.id)); // idempotente
+        QVERIFY(m_servicio->asignarMateriaSuplente("P-2800", mat1.valor.id, "31059"));
+        QVERIFY(m_servicio->asignarMateriaSuplente("P-2800", mat2.valor.id, "31059"));
+        QVERIFY(m_servicio->asignarMateriaSuplente("P-2800", mat1.valor.id, "31059")); // idempotente
 
         auto obtenido = m_servicio->obtenerProfesor("P-2800");
         QVERIFY(obtenido.ok);
@@ -899,6 +981,7 @@ private slots:
         QVector<MateriaAsignadaDTO> ids;
         MateriaAsignadaDTO seleccion;
         seleccion.id = mat1.valor.id;
+        seleccion.plan = QStringLiteral("31059");
         ids.append(seleccion);
         QString error;
         QVERIFY(m_servicio->reemplazarMateriasSuplentes("P-2800", ids, error));
@@ -909,6 +992,26 @@ private slots:
 
         QVERIFY(m_servicio->limpiarMateriasSuplentes("P-2800"));
         QVERIFY(m_servicio->obtenerProfesor("P-2800").valor.materiasSuplentes.isEmpty());
+    }
+
+    void asignarMateriaSuplente_sinPlan_falla() {
+        QVERIFY(m_servicio->crearProfesor(
+            "P-2801", "Dr. Suplente", "sup2@uni.edu").ok);
+        auto materia = m_servicioMaterias->crearMateria("Suplente sin plan", QString(),
+                                                        m_idTipoAula);
+        QVERIFY(materia.ok);
+        QVERIFY(crearPlanConMateria("31059", materia.valor.id));
+
+        QVERIFY(!m_servicio->asignarMateriaSuplente("P-2801", materia.valor.id, QString()));
+        QVERIFY(m_servicio->obtenerProfesor("P-2801").valor.materiasSuplentes.isEmpty());
+
+        QVector<MateriaAsignadaDTO> ids;
+        MateriaAsignadaDTO seleccion;
+        seleccion.id = materia.valor.id;
+        ids.append(seleccion);
+        QString error;
+        QVERIFY(!m_servicio->reemplazarMateriasSuplentes("P-2801", ids, error));
+        QVERIFY(!error.isEmpty());
     }
 
 private:

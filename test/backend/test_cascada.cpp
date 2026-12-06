@@ -185,7 +185,7 @@ private slots:
         QVERIFY(m_carga->asignarCarga("IS-2026", materia.valor.id, 2, 3).ok);
 
         QVERIFY(m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com").ok);
-        QVERIFY(m_profesor->asignarMateria("P1", materia.valor.id));
+        QVERIFY(m_profesor->asignarMateria("P1", materia.valor.id, "IS-2026"));
 
         auto curso = m_nucleo->crearCurso(1, "A");
         QVERIFY(curso.ok);
@@ -226,8 +226,10 @@ private slots:
     {
         auto materia = m_nucleo->crearMateria("Historia", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
+        QVERIFY(m_nucleo->crearPlan("IS-2026", "Ingeniería").ok);
+        QVERIFY(m_carga->asignarCarga("IS-2026", materia.valor.id, 1, 4).ok);
         QVERIFY(m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com").ok);
-        QVERIFY(m_profesor->asignarMateria("P1", materia.valor.id));
+        QVERIFY(m_profesor->asignarMateria("P1", materia.valor.id, "IS-2026"));
 
         FranjaHoraria franja;
         franja.dia = 1;
@@ -329,6 +331,29 @@ private slots:
         QCOMPARE(m_nucleo->listarMaterias().valor.size(), 1);
     }
 
+    void eliminarConCascada_plan_borraAsignacionesDocentes()
+    {
+        QVERIFY(m_nucleo->crearPlan("31059", "Media General").ok);
+        auto materia = m_nucleo->crearMateria("Matemática", QString(), m_idTipoAula);
+        QVERIFY(materia.ok);
+        QVERIFY(m_carga->asignarCarga("31059", materia.valor.id, 1, 4).ok);
+        QVERIFY(m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com").ok);
+        QVERIFY(m_profesor->asignarMateria("P1", materia.valor.id, "31059"));
+        QVERIFY(m_profesor->asignarMateriaSuplente("P1", materia.valor.id, "31059"));
+
+        QCOMPARE(contar(QStringLiteral("Profesor_Materia")), 1);
+        QCOMPARE(contar(QStringLiteral("Profesor_Materia_Suplente")), 1);
+
+        QVERIFY(m_nucleo->eliminarConCascada(QStringLiteral("plan"),
+                                              QStringLiteral("31059")));
+
+        QCOMPARE(contar(QStringLiteral("Profesor_Materia")), 0);
+        QCOMPARE(contar(QStringLiteral("Profesor_Materia_Suplente")), 0);
+        // El docente y la materia no pertenecen al plan: se conservan.
+        QCOMPARE(m_nucleo->listarDocentes().valor.size(), 1);
+        QCOMPARE(m_nucleo->listarMaterias().valor.size(), 1);
+    }
+
     void eliminarConCascada_materia_borraSusVinculos()
     {
         QVERIFY(m_nucleo->crearPlan("IS-2026", "Ingeniería").ok);
@@ -337,7 +362,8 @@ private slots:
         QVERIFY(m_carga->asignarCarga("IS-2026", materia.valor.id, 2, 3).ok);
 
         QVERIFY(m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com").ok);
-        QVERIFY(m_profesor->asignarMateria("P1", materia.valor.id));
+        QVERIFY(m_profesor->asignarMateria("P1", materia.valor.id, "IS-2026"));
+        QVERIFY(m_profesor->asignarMateriaSuplente("P1", materia.valor.id, "IS-2026"));
 
         auto curso = m_nucleo->crearCurso(1, "A");
         QVERIFY(curso.ok);

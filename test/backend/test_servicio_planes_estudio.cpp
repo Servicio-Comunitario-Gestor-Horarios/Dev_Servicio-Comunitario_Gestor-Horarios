@@ -1,6 +1,7 @@
 #include <QTest>
 #include <QTemporaryDir>
 #include <QSqlDatabase>
+#include <QSqlError>
 #include <QSqlQuery>
 #include <memory>
 
@@ -328,6 +329,75 @@ private slots:
         QCOMPARE(carga.size(), 1);
         QCOMPARE(carga[0].idMateria, mat2);
         QCOMPARE(carga[0].horas, 4);
+    }
+
+    void actualizarPlanCompleto_quitarMateriaUsadaPorDocente_falla() {
+        const int mat1 = crearMateria("Lengua usada");
+        const int mat2 = crearMateria("Literatura nueva");
+
+        QVector<PlanMateriaDTO> materias;
+        materias.append(PlanMateriaDTO{mat1, 1, 2});
+        QVERIFY(m_servicio->crearPlanCompleto(
+            "2008", "Plan en uso", QString(), materias).ok);
+
+        QSqlQuery docente(m_dbManager->database());
+        QVERIFY2(docente.exec(QStringLiteral(
+                     "INSERT INTO Profesores (id, nombre, email) "
+                     "VALUES ('P1', 'Ana Pérez', 'ana@test.com')")),
+                 qPrintable(docente.lastError().text()));
+        QSqlQuery asignacion(m_dbManager->database());
+        asignacion.prepare(QStringLiteral(
+            "INSERT INTO Profesor_Materia "
+            "(id_Profesor, id_Materia, codigo_PlanEstudio) "
+            "VALUES ('P1', :idMateria, '2008')"));
+        asignacion.bindValue(QStringLiteral(":idMateria"), mat1);
+        QVERIFY2(asignacion.exec(), qPrintable(asignacion.lastError().text()));
+
+        // Quitar del plan una materia que un docente imparte en ese plan: se rechaza.
+        QVector<PlanMateriaDTO> sinUsada;
+        sinUsada.append(PlanMateriaDTO{mat2, 1, 4});
+        auto resultado = m_servicio->actualizarPlanCompleto(
+            "2008", "Plan en uso", QString(), sinUsada);
+
+        QVERIFY(!resultado.ok);
+        QVERIFY(resultado.mensajeError.contains(QStringLiteral("Lengua usada")));
+        QVERIFY(resultado.mensajeError.contains(QStringLiteral("docente")));
+
+        // El plan conserva sus materias: no se aplicó ningún cambio.
+        const auto carga = cargaDe("2008");
+        QCOMPARE(carga.size(), 1);
+        QCOMPARE(carga[0].idMateria, mat1);
+    }
+
+    void actualizarPlanCompleto_quitarMateriaSuplenteUsada_falla() {
+        const int mat1 = crearMateria("Física suplente");
+        const int mat2 = crearMateria("Química nueva");
+
+        QVector<PlanMateriaDTO> materias;
+        materias.append(PlanMateriaDTO{mat1, 1, 2});
+        QVERIFY(m_servicio->crearPlanCompleto(
+            "2009", "Plan con suplente", QString(), materias).ok);
+
+        QSqlQuery docente(m_dbManager->database());
+        QVERIFY(docente.exec(QStringLiteral(
+            "INSERT INTO Profesores (id, nombre, email) "
+            "VALUES ('P2', 'Luis Suplente', 'luis@test.com')")));
+        QSqlQuery asignacion(m_dbManager->database());
+        asignacion.prepare(QStringLiteral(
+            "INSERT INTO Profesor_Materia_Suplente "
+            "(id_Profesor, id_Materia, codigo_PlanEstudio) "
+            "VALUES ('P2', :idMateria, '2009')"));
+        asignacion.bindValue(QStringLiteral(":idMateria"), mat1);
+        QVERIFY(asignacion.exec());
+
+        QVector<PlanMateriaDTO> sinUsada;
+        sinUsada.append(PlanMateriaDTO{mat2, 1, 4});
+        auto resultado = m_servicio->actualizarPlanCompleto(
+            "2009", "Plan con suplente", QString(), sinUsada);
+
+        QVERIFY(!resultado.ok);
+        QVERIFY(resultado.mensajeError.contains(QStringLiteral("Física suplente")));
+        QCOMPARE(cargaDe("2009").size(), 1);
     }
 
 private:
