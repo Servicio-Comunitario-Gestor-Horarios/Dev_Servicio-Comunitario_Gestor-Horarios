@@ -44,8 +44,8 @@ set DB=%APPDATA%\LiceoRobertSerra\GestorHorarios\gestor_horarios.db
 gestor-horarios-consola --db "%DB%" ^
   --cmd "turnos crear Mañana 07:00 12:40 8" ^
   --cmd "turnos crear Tarde 12:40 18:10 8" ^
-  --cmd "turnos evento-agregar Mañana Receso 2 10 08:20 08:30 1" ^
-  --cmd "turnos evento-agregar Mañana \"Acto cívico\" 2 10 08:30 08:40 2" ^
+  --cmd "turnos evento-agregar Mañana \"Acto cívico\" 0 10 07:00 07:10 1" ^
+  --cmd "turnos evento-agregar Mañana Receso 2 10 08:30 08:40 1" ^
   --cmd "turnos evento-agregar Tarde Receso 2 10 14:00 14:10 1" ^
   --cmd "turnos listar" ^
   --cmd "turnos eventos Mañana" ^
@@ -59,28 +59,29 @@ gestor-horarios-consola --db "%DB%" ^
 
 | Turno | Evento | Después de la franja | Duración | Horario | Orden |
 |---|---|---|---|---|---|
-| Mañana | Receso | 2 | 10 min | 08:20–08:30 | 1 |
-| Mañana | Acto cívico | 2 | 10 min | 08:30–08:40 | 2 |
+| Mañana | Acto cívico | 0 (antes de la 1.ª) | 10 min | 07:00–07:10 | 1 |
+| Mañana | Receso | 2 | 10 min | 08:30–08:40 | 1 |
 | Tarde | Receso | 2 | 10 min | 14:00–14:10 | 1 |
 
 **Comprobaciones B0**
 
 - `turnos listar` devuelve exactamente **2** filas: `Mañana 07:00 12:40 8` y `Tarde 12:40 18:10 8`.
-- `turnos eventos` devuelve **2** para Mañana (Receso y Acto cívico, ambos tras la franja 2) y **1** para Tarde.
+- `turnos eventos` devuelve **2** para Mañana (Acto cívico antes de la franja 1 y Receso tras la franja 2) y **1** para Tarde.
 - Si al abrir la aplicación **Generación** dice «0 franjas/día» o el resumen de parámetros no muestra la duración, B0 no se aplicó: revisa la ruta `%DB%`.
 
 ---
 
-## B1 — Tipos de aula (2)
+## B1 — Tipos de aula básicos (3)
 
 | Tipo de aula | Nota |
 |---|---|
 | Aula de estudio | Tipo general: ya existe; **no se puede renombrar ni borrar** |
-| Cancha | Créalo con `Nuevo tipo de aula` (se usa en Educación Física) |
+| Laboratorio | Tipo básico del catálogo |
+| Cancha | Tipo básico con aforo de 2 grupos simultáneos (se usa en Educación Física) |
 
 **Comprobaciones B1:** el desplegable de tipo de aula de Aulas y de Materias ofrece
-exactamente esos dos; intentar borrar «Aula de estudio» falla con un mensaje que lo
-explica.
+esos tres tipos básicos (el seed los crea; también se pueden añadir tipos propios);
+intentar borrar «Aula de estudio» falla con un mensaje que lo explica.
 
 ---
 

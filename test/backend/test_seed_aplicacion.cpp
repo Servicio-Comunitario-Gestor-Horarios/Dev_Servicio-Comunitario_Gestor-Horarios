@@ -146,7 +146,7 @@ private slots:
         // asignaciones y 165 disponibilidades (33 × 5).
         QCOMPARE(resultado.recuentos.turnos, 2);
         QCOMPARE(resultado.recuentos.eventos, 3);
-        QCOMPARE(resultado.recuentos.tiposAula, 2);
+        QCOMPARE(resultado.recuentos.tiposAula, 3);
         QCOMPARE(resultado.recuentos.aulas, 13);
         QCOMPARE(resultado.recuentos.materias, 85);
         QCOMPARE(resultado.recuentos.planes, 2);
@@ -194,9 +194,9 @@ private slots:
             QVERIFY(!config.next());
         }
 
-        // Tipos de aula (RF-3/RF-5): catálogo de 2 (general + cancha) y todas las aulas y
-        // materias con un tipo existente (nunca NULL ni huérfano).
-        QCOMPARE(contar(db, QStringLiteral("TiposAula")), 2);
+        // Tipos de aula (RF-3/RF-5): catálogo de 3 (general, laboratorio y cancha) y todas
+        // las aulas y materias con un tipo existente (nunca NULL ni huérfano).
+        QCOMPARE(contar(db, QStringLiteral("TiposAula")), 3);
         for (const char* tabla : {"Aulas", "Materias"}) {
             const QString nombre = QString::fromLatin1(tabla);
             QSqlQuery conTipo(db);
@@ -211,10 +211,12 @@ private slots:
             const QStringList catalogo =
                 filasDe(db, QStringLiteral("SELECT nombre, clave FROM TiposAula"));
             QVERIFY(catalogo.contains(QStringLiteral("Aula de estudio|aula de estudio")));
+            QVERIFY(catalogo.contains(QStringLiteral("Laboratorio|laboratorio")));
             QVERIFY(catalogo.contains(QStringLiteral("Cancha|cancha")));
         }
 
-        // Eventos exactos (RF-7): receso y acto cívico en la mañana y receso en la tarde.
+        // Eventos exactos (RF-7): acto cívico de entrada y receso en la mañana; receso en
+        // la tarde.
         QCOMPARE(contar(db, QStringLiteral("Eventos")), 3);
         QSqlQuery eventos(db);
         QVERIFY(eventos.exec(
@@ -229,8 +231,8 @@ private slots:
             filas.append(fila);
         }
         QCOMPARE(filas.size(), 3);
-        QCOMPARE(filas[0], QStringList({"Mañana", "Receso", "2", "1", "10", "08:20", "08:30"}));
-        QCOMPARE(filas[1], QStringList({"Mañana", "Acto cívico", "2", "2", "10", "08:30", "08:40"}));
+        QCOMPARE(filas[0], QStringList({"Mañana", "Acto cívico", "0", "1", "10", "07:00", "07:10"}));
+        QCOMPARE(filas[1], QStringList({"Mañana", "Receso", "2", "1", "10", "08:30", "08:40"}));
         QCOMPARE(filas[2], QStringList({"Tarde", "Receso", "2", "1", "10", "14:00", "14:10"}));
 
         // 24 cursos con turno (12 y 12) y aula de referencia de uso general; las 12 aulas
@@ -287,7 +289,7 @@ private slots:
 
         QVERIFY2(resultado.ok(), qPrintable(resultado.detalle));
         QCOMPARE(resultado.estado, EstadoAplicacion::Ok);
-        QCOMPARE(resultado.recuentos.tiposAula, 2);
+        QCOMPARE(resultado.recuentos.tiposAula, 3);
     }
 
     void aplicar_reutilizaElTipoGeneral()
@@ -318,12 +320,13 @@ private slots:
         // Misma fila, mismo id: la siembra no crea un segundo tipo general.
         QCOMPARE(idTipoGeneral(db), idAntes);
         QCOMPARE(contarTipoGeneral(db), 1);
-        QCOMPARE(contar(db, QStringLiteral("TiposAula")), 2); // general + Cancha
+        QCOMPARE(contar(db, QStringLiteral("TiposAula")), 3); // general + laboratorio + cancha
 
         const QStringList catalogo =
             filasDe(db, QStringLiteral("SELECT nombre, clave FROM TiposAula"));
-        QCOMPARE(catalogo.size(), 2);
+        QCOMPARE(catalogo.size(), 3);
         QVERIFY(catalogo.contains(QStringLiteral("Cancha|cancha")));
+        QVERIFY(catalogo.contains(QStringLiteral("Laboratorio|laboratorio")));
 
         cerrarInspeccion(db);
     }
@@ -354,7 +357,7 @@ private slots:
         reemplazo.ahora = QDateTime(QDate(2026, 11, 5), QTime(12, 0, 0));
         const ResultadoAplicacion resultado = aplicar(reemplazo);
         QVERIFY2(resultado.ok(), qPrintable(resultado.detalle));
-        QCOMPARE(resultado.recuentos.tiposAula, 2);
+        QCOMPARE(resultado.recuentos.tiposAula, 3);
 
         QSqlDatabase db = abrirInspeccion(ruta, m_contador);
         QVERIFY(db.isOpen());
@@ -362,7 +365,7 @@ private slots:
         // El reemplazo conserva la identidad (id) del general y no lo duplica.
         QCOMPARE(idTipoGeneral(db), idAntes);
         QCOMPARE(contarTipoGeneral(db), 1);
-        QCOMPARE(contar(db, QStringLiteral("TiposAula")), 2);
+        QCOMPARE(contar(db, QStringLiteral("TiposAula")), 3);
 
         cerrarInspeccion(db);
     }
@@ -480,11 +483,11 @@ private slots:
         const ResultadoAplicacion resultado = aplicar(opciones);
         QVERIFY2(resultado.ok(), qPrintable(resultado.detalle));
 
-        QCOMPARE(resultado.recuentos.tiposAula, 2);
+        QCOMPARE(resultado.recuentos.tiposAula, 3);
 
         QSqlDatabase db = abrirInspeccion(ruta, m_contador);
         QVERIFY(db.isOpen());
-        QCOMPARE(contar(db, QStringLiteral("TiposAula")), 2);
+        QCOMPARE(contar(db, QStringLiteral("TiposAula")), 3);
         QCOMPARE(contarTipoGeneral(db), 1);
 
         const QStringList catalogo =
@@ -518,7 +521,7 @@ private slots:
         QVERIFY(db.isOpen());
         QCOMPARE(contar(db, QStringLiteral("Turnos")), 2);
         QCOMPARE(contar(db, QStringLiteral("Eventos")), 3);
-        QCOMPARE(contar(db, QStringLiteral("TiposAula")), 2);
+        QCOMPARE(contar(db, QStringLiteral("TiposAula")), 3);
         QCOMPARE(contar(db, QStringLiteral("Aulas")), 13);
         QCOMPARE(contar(db, QStringLiteral("Materias")), 85);
         QCOMPARE(contar(db, QStringLiteral("PlanEstudio_Materia")), 95);
@@ -708,7 +711,7 @@ private slots:
         QCOMPARE(resultado.recuentos.disponibilidades, 165);
         QCOMPARE(resultado.recuentos.planMaterias, 95);
         QCOMPARE(resultado.recuentos.eventos, 3);
-        QCOMPARE(resultado.recuentos.tiposAula, 2);
+        QCOMPARE(resultado.recuentos.tiposAula, 3);
 
         // El reemplazo no duplica ni borra la configuración: sigue habiendo una fila con 40.
         QCOMPARE(resultado.recuentos.duracionMinutos, 40);
@@ -760,14 +763,14 @@ private slots:
         QCOMPARE(resultado.estado, EstadoAplicacion::Ok);
         QCOMPARE(resultado.recuentos.cursos, 24);
         QCOMPARE(resultado.recuentos.eventos, 3);
-        QCOMPARE(resultado.recuentos.tiposAula, 2);
+        QCOMPARE(resultado.recuentos.tiposAula, 3);
 
         // La base queda repoblada como una siembra nueva: 24 cursos con turno, 12 y 12.
         QSqlDatabase db = abrirInspeccion(ruta, m_contador);
         QVERIFY(db.isOpen());
         QCOMPARE(contar(db, QStringLiteral("Cursos")), 24);
         QCOMPARE(contar(db, QStringLiteral("Eventos")), 3);
-        QCOMPARE(contar(db, QStringLiteral("TiposAula")), 2);
+        QCOMPARE(contar(db, QStringLiteral("TiposAula")), 3);
         QSqlQuery cursos(db);
         QVERIFY(cursos.exec("SELECT turno, COUNT(*) FROM Cursos GROUP BY turno ORDER BY turno"));
         QVector<QPair<QString, int>> porTurno;

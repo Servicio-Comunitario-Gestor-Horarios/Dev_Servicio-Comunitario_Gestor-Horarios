@@ -198,6 +198,43 @@ private slots:
         QVERIFY(okHabilitado);
     }
 
+    void dialogo_de_turno_avisaElFormatoDe24Horas()
+    {
+        SettingsDialog dialogo;
+        dialogo.setNucleoDatos(m_nucleo.get());
+
+        auto* agregar = dialogo.findChild<QPushButton*>(
+            QStringLiteral("SettingsAddTurnoButton"));
+        QVERIFY(agregar);
+
+        bool encontrado = false;
+        bool menciona24h = false;
+        bool mencionaHHmm = false;
+
+        QTimer::singleShot(75, [&]() {
+            auto* turno =
+                qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!turno)
+                return;
+
+            auto* aviso = turno->findChild<QLabel*>(
+                QStringLiteral("TurnoFormato24h"));
+            if (!aviso)
+                return;
+
+            encontrado = true;
+            menciona24h = aviso->text().contains(QStringLiteral("24 h"));
+            mencionaHHmm = aviso->text().contains(QStringLiteral("HH:mm"));
+            turno->reject();
+        });
+
+        agregar->click();
+
+        QVERIFY(encontrado);
+        QVERIFY(menciona24h);
+        QVERIFY(mencionaHHmm);
+    }
+
     void dias_mantienenElTramoContiguoDesdeLunes()
     {
         SettingsDialog dialogo;

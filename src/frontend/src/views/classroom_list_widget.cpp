@@ -150,8 +150,8 @@ void ClassroomListWidget::setupUi() {
         return card;
     };
 
-    rightLayout->addWidget(crearTarjeta("🏢", "Aula Teórica", m_badgeAulasTeoricas));
-    rightLayout->addWidget(crearTarjeta("🔬", "Laboratorio", m_badgeLaboratorios));
+    rightLayout->addWidget(crearTarjeta("🏢", "Aulas generales", m_badgeAulasTeoricas));
+    rightLayout->addWidget(crearTarjeta("🔬", "Laboratorios", m_badgeLaboratorios));
     rightLayout->addWidget(crearTarjeta("🏀", "Cancha", m_badgeCanchas));
 
     contentLayout->addWidget(rightPanel, 3);

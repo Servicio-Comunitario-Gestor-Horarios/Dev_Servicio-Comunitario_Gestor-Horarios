@@ -17,16 +17,18 @@
 
 #include "backend/resultado.hpp"
 
-/// Evento del turno: sucede después de una franja y dura un tiempo (RF-1).
+/// Evento del turno: sucede después de una franja (o antes de la primera) y dura
+/// un tiempo (RF-1).
 ///
 /// `id` es la identidad estable (asignada por la base, `-1` al crear);
-/// `despuesDeSlot` está en `1..numSlots` —el `0` del DTO es un valor de
-/// construcción, **no** «sin asignar»— y `orden` ordena los eventos de la misma
-/// posición (`>= 1`; `0` al crear pide el automático `máximo + 1`).
+/// `despuesDeSlot` está en `0..numSlots`, donde `0` significa «antes de la primera
+/// franja» (acto cívico, izada…) y `k >= 1` «después de la franja k»; `orden`
+/// ordena los eventos de la misma posición (`>= 1`; `0` al crear pide el
+/// automático `máximo + 1`).
 struct EventoDTO {
     int id = -1;
     QString nombre;            ///< No vacío
-    int despuesDeSlot = 0;     ///< Posición dentro del turno (1..numSlots)
+    int despuesDeSlot = 0;     ///< 0 = antes de la primera franja; 1..numSlots = tras esa franja
     int orden = 0;             ///< Orden dentro de la posición (>= 1)
     int duracion = 0;          ///< Duración en minutos (> 0)
     QTime inicio;              ///< Hora de inicio (inválida = ausente)

@@ -188,7 +188,7 @@ private slots:
     {
         const TurnoDTO t = turno("Mañana", QTime(7, 0), QTime(11, 50), 8);
 
-        for (int posicion : {0, 9, -1})
+        for (int posicion : {9, -1})
         {
             const auto ventana = ventanaDePosicion(t, posicion, 35);
             QVERIFY(!ventana.first.isValid());
@@ -200,6 +200,22 @@ private slots:
 
         const auto sinVentana = ventanaDePosicion(turno("SinHoras", QTime(), QTime(), 8), 1, 35);
         QVERIFY(!sinVentana.first.isValid());
+    }
+
+    void ventanaDePosicion_cero_esLaEntradaAntesDeLaPrimeraFranja()
+    {
+        // El acto de entrada va de 07:00 a 07:10 y desplaza la franja 1. La ventana
+        // de la posición 1 empieza en 07:45 (35 min de franja + 10 del acto).
+        TurnoDTO t = turno("Mañana", QTime(7, 0), QTime(12, 0), 5);
+        t.eventos.append(evento("Acto cívico", 0, 1, 10, QTime(7, 0), QTime(7, 10)));
+
+        const auto entrada = ventanaDePosicion(t, 0, 35);
+        QCOMPARE(entrada.first, QTime(7, 0));
+        QCOMPARE(entrada.second, QTime(7, 10));
+
+        const auto primera = ventanaDePosicion(t, 1, 35);
+        QCOMPARE(primera.first, QTime(7, 45));
+        QCOMPARE(primera.second, QTime(7, 45));
     }
 
     // ─── eventoDentroDeVentana(evento, turno, posicion, D) (RF-4) ───────────
@@ -303,6 +319,18 @@ private slots:
         // La guarda precede al cálculo de la ventana: una posición fuera de rango tampoco
         // convierte en falso un evento sin horas.
         QVERIFY(eventoDentroDeVentana(sinHoras, t, 99, 35));
+    }
+
+    void eventoDentroDeVentana_posicionCero_acotaLaEntrada()
+    {
+        TurnoDTO t = turno("Mañana", QTime(7, 0), QTime(12, 0), 5);
+        const EventoDTO acto = evento("Acto cívico", 0, 1, 10, QTime(7, 0), QTime(7, 10));
+        t.eventos.append(acto);
+
+        QVERIFY(eventoDentroDeVentana(acto, t, 0, 35));
+
+        const EventoDTO tarde = evento("Acto cívico", 0, 1, 10, QTime(7, 5), QTime(7, 15));
+        QVERIFY(!eventoDentroDeVentana(tarde, t, 0, 35));
     }
 
     // ─── haySolapeCronologico ───────────────────────────────────────────────

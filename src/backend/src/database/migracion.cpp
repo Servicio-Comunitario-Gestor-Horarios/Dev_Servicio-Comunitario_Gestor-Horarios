@@ -227,14 +227,15 @@ namespace
 
         // ── Eventos (recesos, actos cívicos y sucesos del turno) ──
         // Identidad propia (`id`) y orden persistente dentro de la posición; varios
-        // eventos caben tras la misma franja. Las horas son un par opcional: o
-        // ambas o ninguna (NULL), nunca cadena vacía.
+        // eventos caben tras la misma franja. La posición 0 es «antes de la primera
+        // franja» (acto cívico de entrada); 1..N, «después de esa franja». Las horas
+        // son un par opcional: o ambas o ninguna (NULL), nunca cadena vacía.
         if (!ejecutar(query,
             "CREATE TABLE IF NOT EXISTS Eventos ("
             "id INTEGER PRIMARY KEY AUTOINCREMENT,"
             "nombre TEXT NOT NULL CHECK(length(trim(nombre)) > 0),"
             "turno TEXT NOT NULL REFERENCES Turnos(nombre),"
-            "despues_de_slot INTEGER NOT NULL CHECK(despues_de_slot >= 1),"
+            "despues_de_slot INTEGER NOT NULL CHECK(despues_de_slot >= 0),"
             "orden INTEGER NOT NULL CHECK(orden >= 1),"
             "duracion INTEGER NOT NULL CHECK(duracion > 0),"
             "inicio TEXT,"

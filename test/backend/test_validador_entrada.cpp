@@ -694,16 +694,25 @@ private slots:
         exigeRechazoV2(conEventos(jsonValido(), QJsonArray{e}), QStringLiteral("noche"));
     }
 
-    void v2_eventoPosicionCero_falla()
+    void v2_eventoPosicionCero_pasa()
+    {
+        // La posición 0 es el acto de entrada, antes de la primera franja.
+        const QJsonObject j = conEventos(
+            jsonValido(), QJsonArray{evento(QStringLiteral("Acto cívico"), 0, 1, 10)});
+        const auto resultado = validarEntradaSolver(j);
+        QVERIFY2(resultado.ok, qPrintable(resultado.mensajeError));
+    }
+
+    void v2_eventoPosicionNegativa_falla()
     {
         exigeRechazoV2(conEventos(jsonValido(),
-                                  QJsonArray{evento(QStringLiteral("Receso"), 0, 1, 10)}),
-                       QStringLiteral("posición 0"));
+                                  QJsonArray{evento(QStringLiteral("Receso"), -1, 1, 10)}),
+                       QStringLiteral("posición -1"));
     }
 
     void v2_eventoPosicionFueraDeRango_falla()
     {
-        // El turno tiene 6 franjas: la posición 7 está fuera (1..6).
+        // El turno tiene 6 franjas: la posición 7 está fuera (0..6).
         exigeRechazoV2(conEventos(jsonValido(),
                                   QJsonArray{evento(QStringLiteral("Receso"), 7, 1, 10)}),
                        QStringLiteral("posición 7"));

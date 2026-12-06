@@ -3,6 +3,7 @@
 #include <QString>
 
 #include "common/tipo_general.hpp"
+#include "common/tipos_aula_base.hpp"
 
 /// Aforo simultáneo de un tipo de aula (spec 018, RF-1/RF-2).
 ///
@@ -16,10 +17,10 @@
 namespace aforo_aula
 {
     /// Nombre visible convenido del tipo de la cancha.
-    inline QString tipoCancha() { return QStringLiteral("Cancha"); }
+    inline QString tipoCancha() { return tipos_aula_base::cancha(); }
 
     /// Clave almacenada del tipo de la cancha, derivada del nombre con la normalización única.
-    inline QString claveCancha() { return tipo_general::claveNormalizada(tipoCancha()); }
+    inline QString claveCancha() { return tipos_aula_base::claveCancha(); }
 
     /// Aforo del tipo por su clave normalizada: cancha → 2; cualquier otro → 1.
     inline int aforoDeClave(const QString& clave) { return clave == claveCancha() ? 2 : 1; }

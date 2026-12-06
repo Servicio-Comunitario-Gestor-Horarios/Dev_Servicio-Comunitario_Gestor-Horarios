@@ -59,8 +59,11 @@ public:
 
         m_nombre = new QLineEdit(evento.nombre, this);
         m_posicion = new QSpinBox(this);
-        m_posicion->setRange(1, qMax(1, numSlots));
-        m_posicion->setValue(evento.despuesDeSlot > 0 ? evento.despuesDeSlot : 1);
+        // 0 = antes de la primera franja (acto cívico de entrada); 1..N = tras esa franja.
+        m_posicion->setRange(0, qMax(1, numSlots));
+        m_posicion->setSpecialValueText(QStringLiteral("Antes de la primera franja"));
+        const bool esNuevo = evento.id < 0 && evento.nombre.isEmpty();
+        m_posicion->setValue(esNuevo ? 1 : evento.despuesDeSlot);
 
         m_duracion = new QSpinBox(this);
         m_duracion->setRange(1, 180);
@@ -90,7 +93,7 @@ public:
         });
 
         form->addRow(QStringLiteral("Nombre"), m_nombre);
-        form->addRow(QStringLiteral("Después de la franja"), m_posicion);
+        form->addRow(QStringLiteral("Posición del evento"), m_posicion);
         form->addRow(QStringLiteral("Duración"), m_duracion);
         form->addRow(QString(), m_usarHoras);
         form->addRow(QStringLiteral("Horas"), filaHoras);
@@ -193,7 +196,14 @@ public:
         form->addRow(QStringLiteral("Inicio"), m_inicio);
         form->addRow(QStringLiteral("Fin"), m_fin);
         form->addRow(QStringLiteral("Franjas"), m_slots);
+
+        auto* formatoHoras = new QLabel(
+            QStringLiteral("Formato 24 h (HH:mm): por ejemplo, 13:00 y no 1:00 p. m."), this);
+        formatoHoras->setObjectName(QStringLiteral("TurnoFormato24h"));
+        formatoHoras->setWordWrap(true);
+        formatoHoras->setStyleSheet(QStringLiteral("color: #64748b; font-size: 12px;"));
         izquierda->addLayout(form);
+        izquierda->addWidget(formatoHoras);
 
         auto* ayuda = new QLabel(
             QStringLiteral("Los eventos (receso, acto…) se repiten todos los días del "
@@ -386,7 +396,9 @@ private:
             };
 
             auto* nombre = crear(e.nombre);
-            auto* posicion = crear(QString::number(e.despuesDeSlot));
+            auto* posicion = crear(e.despuesDeSlot == 0
+                                       ? QStringLiteral("Antes de la 1.ª")
+                                       : QString::number(e.despuesDeSlot));
             auto* orden = crear(QString::number(e.orden));
             auto* duracion = crear(QStringLiteral("%1 min").arg(e.duracion));
             auto* reales = crear(horasReales);

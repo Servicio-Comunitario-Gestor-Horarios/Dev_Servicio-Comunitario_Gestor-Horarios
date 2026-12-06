@@ -151,7 +151,24 @@ private slots:
 
         QVERIFY(!e.valido());
         QVERIFY(problemaCon(e, QStringLiteral("posición 3")) != nullptr);
-        QVERIFY(problemaCon(e, QStringLiteral("entre 1 y 2")) != nullptr);
+        QVERIFY(problemaCon(e, QStringLiteral("entre 0 y 2")) != nullptr);
+    }
+
+    void posicionCero_esElActoDeEntradaAntesDeLaFranjaUno()
+    {
+        TurnoDTO t = turno(QStringLiteral("Mañana"), QTime(7, 0), QTime(8, 30), 2);
+        t.eventos = {evento(QStringLiteral("Acto cívico"), 0, 1, 10)};
+
+        const TurnoVisual::Estado e = TurnoVisual::construir(t, 40);
+
+        QVERIFY(e.valido());
+        QCOMPARE(e.bloques[0].tipo, TurnoVisual::TipoBloque::Evento);
+        QCOMPARE(e.bloques[0].etiqueta, QStringLiteral("Acto cívico"));
+        QCOMPARE(e.bloques[0].inicio, QTime(7, 0));
+        QCOMPARE(e.bloques[0].fin, QTime(7, 10));
+        QCOMPARE(e.bloques[1].tipo, TurnoVisual::TipoBloque::Franja);
+        QCOMPARE(e.bloques[1].inicio, QTime(7, 10));
+        QCOMPARE(e.margenMinutos, 0);
     }
 
     void ordenDuplicado_marcaError()

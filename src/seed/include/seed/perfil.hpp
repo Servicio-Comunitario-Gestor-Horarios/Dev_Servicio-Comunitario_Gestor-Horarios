@@ -70,7 +70,7 @@ struct CursoDef {
 
 /// Conjunto de datos de prueba del centro (Liceo Nacional Robert Serra, 2026/2027).
 struct Perfil {
-    QStringList          tiposAula; ///< catálogo declarado: 1 («Cancha»); el general lo pone el esquema
+    QStringList          tiposAula; ///< catálogo declarado: 2 («Laboratorio» y «Cancha»); el general lo pone el esquema
     QVector<TurnoDef>    turnos;   ///< 2 (Mañana y Tarde)
     QVector<AulaDef>     aulas;    ///< 13 (12 generales y una cancha)
     QVector<MateriaAnio> materias; ///< 85 (79 con carga y 6 sin carga)
@@ -85,7 +85,7 @@ struct Perfil {
 struct Recuentos {
     int turnos = 0;            ///< filas de Turnos (2)
     int eventos = 0;           ///< filas de Eventos (3)
-    int tiposAula = 0;         ///< filas de TiposAula (2: general y cancha)
+    int tiposAula = 0;         ///< filas de TiposAula (3: general, laboratorio y cancha)
     int aulas = 0;             ///< filas de Aulas (13)
     int materias = 0;          ///< filas de Materias (85)
     int planes = 0;            ///< filas de PlanEstudio (2)

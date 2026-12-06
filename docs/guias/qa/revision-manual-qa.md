@@ -117,7 +117,7 @@ qué caso y qué bloque.
 | ID | Caso | Pasos | Esperado |
 |---|---|---|---|
 | **QA-B0-01** | Crear los dos turnos | Ejecuta los `turnos crear` del anexo | `turnos listar` devuelve **Mañana 07:00–12:40 (8 franjas)** y **Tarde 12:40–18:10 (8 franjas)** |
-| **QA-B0-02** | Crear los recesos y el acto cívico | Ejecuta los `turnos evento-agregar` | Mañana: Receso (08:20–08:30) y Acto cívico (08:30–08:40) tras la franja 2; Tarde: Receso (14:00–14:10) |
+| **QA-B0-02** | Crear los recesos y el acto cívico | Ejecuta los `turnos evento-agregar` | Mañana: Acto cívico (07:00–07:10) **antes de la franja 1** (posición 0) y Receso (08:30–08:40) tras la franja 2; Tarde: Receso (14:00–14:10) |
 | **QA-B0-03** | Turno duplicado | Vuelve a ejecutar `turnos crear Mañana …` | Falla con un mensaje claro (clave duplicada); no duplica filas |
 | **QA-B0-04** | La app ve los turnos | Abre la aplicación → **Generación** | El resumen de parámetros muestra **16 franjas/día** (8 de cada turno) y **40 min** por franja. Ya no aparece 0 |
 | **QA-B0-05** | Turno sin receso | Crea un turno de prueba y bórralo con `turnos eliminar` | El turno desaparece; la aplicación sigue arrancando sin errores |
@@ -131,7 +131,7 @@ falla, no continúes.
 
 | Bloque | Qué cargas | Dónde (pantalla) | Comprobación clave |
 |---|---|---|---|
-| **B1** | 2 tipos de aula (`Aula de estudio`, `Cancha`) | Aulas → `Nuevo tipo de aula` | Ambos en los desplegables |
+| **B1** | 3 tipos básicos de aula (`Aula de estudio`, `Laboratorio`, `Cancha`) | Aulas → `Nuevo tipo de aula` | Los tres en los desplegables; la cancha mantiene su aforo de 2 grupos |
 | **B2** | 13 aulas (12 estudio + 1 cancha, capacidad 2) | Aulas → `+ Registrar Aula` | Inicio: **Aulas = 13** |
 | **B3** | 85 materias (80 estudio + 5 cancha) | Asignaturas → `+ Registrar Asignatura` | Inicio: **Materias = 85** |
 | **B4** | 2 planes (31059, 31060) con 95 materias-año | Asignaturas → `+ Registrar Plan de Estudio` | Sumas por año: 34/34/34/36/34 y 40×5 |
@@ -282,7 +282,7 @@ errores se confunden con fallos del motor.
 | **QA-CFG-04** | Días | 1 y luego 6 días | La rejilla muestra exactamente esos días; aparece sábado y no se ofrece domingo |
 | **QA-CFG-05** | Aula fija | Desactiva «Usar el aula fija…» y genera | El motor reparte aulas; el resumen lo indica y no asigna dos cursos al mismo aula |
 | **QA-CFG-06** | Extremos | Duración 30 y 90 min | Se aceptan; si no encaja en la ventana del turno, aviso comprensible |
-| **QA-CFG-07** | Editor visual | Abre un turno y añade un receso | La línea de tiempo muestra franjas, evento y margen con horas reales y colores; el estado dice «Turno válido» |
+| **QA-CFG-07** | Editor visual | Abre un turno y añade un receso; añade otro con posición «Antes de la primera franja» | La línea de tiempo muestra el acto de entrada antes de la franja 1, luego franjas, evento y margen con horas reales y colores; el estado dice «Turno válido» |
 | **QA-CFG-08** | Error de evento | Añade un evento con horas fuera de la ventana de su posición, o dos eventos solapados | El bloque se marca en rojo, el panel lista el problema y **OK** queda deshabilitado |
 | **QA-CFG-09** | Aviso de margen | Configura un turno con margen mayor o igual a una franja | El estado es «Revisar» en ámbar, se explica el margen y **OK** sigue habilitado |
 | **QA-CFG-10** | Estado en la tabla | Cambia la duración en Configuración | Los iconos ✓/⚠/✕ y el resumen de la pestaña Turnos se recalculan sin reabrir el diálogo |

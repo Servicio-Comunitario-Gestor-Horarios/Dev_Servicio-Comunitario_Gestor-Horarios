@@ -192,7 +192,9 @@ QVector<QVector<int>> segmentosTurno(const TurnoConfig& turno, const QVector<Eve
 
     // 3. Cortar slots por eventos
     // `despues_de_slot` es 1-based y RELATIVO al turno: 2 significa "tras la
-    // segunda franja del turno". Se convierte a índice 0-based relativo.
+    // segunda franja del turno". La posición 0 ("antes de la primera franja") no
+    // corta ningún segmento: se convierte a índice -1 y se ignora, porque el acto
+    // de entrada no separa clases consecutivas.
     if (turno.slot.isEmpty()) {
         return {};
     }

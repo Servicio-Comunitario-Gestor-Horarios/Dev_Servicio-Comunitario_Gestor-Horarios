@@ -170,9 +170,9 @@ private:
 
 private slots:
 
-    void versionActual_esSeis()
+    void versionActual_esSiete()
     {
-        QCOMPARE(VersionEsquema::VERSION_ESQUEMA_ACTUAL, 6);
+        QCOMPARE(VersionEsquema::VERSION_ESQUEMA_ACTUAL, 7);
     }
 
     // ─── decidirApertura ────────────────────────────────────────────────────
@@ -826,13 +826,15 @@ private slots:
         cerrarBase(db);
     }
 
-    void eventos_check_rechazaPosicionCeroOrdenCeroYDuracionCero()
+    void eventos_check_admitePosicionCeroYRechazaNegativaOrdenCeroYDuracionCero()
     {
         QSqlDatabase db = abrirBaseEnMemoria();
         QVERIFY(VersionEsquema::crearEsquema(db));
         QVERIFY(insertarTurno(db, QStringLiteral("Mañana")));
 
-        QVERIFY(!insertarEvento(db, QStringLiteral("Receso"), QStringLiteral("Mañana"), 0, 1, 10));
+        // La posición 0 es válida (acto antes de la primera franja); -1 no.
+        QVERIFY(insertarEvento(db, QStringLiteral("Acto cívico"), QStringLiteral("Mañana"), 0, 1, 10));
+        QVERIFY(!insertarEvento(db, QStringLiteral("Receso"), QStringLiteral("Mañana"), -1, 1, 10));
         QVERIFY(!insertarEvento(db, QStringLiteral("Receso"), QStringLiteral("Mañana"), 1, 0, 10));
         QVERIFY(!insertarEvento(db, QStringLiteral("Receso"), QStringLiteral("Mañana"), 1, 1, 0));
         cerrarBase(db);
@@ -1016,7 +1018,7 @@ private slots:
         // Cambiar el DDL sin subir la versión vuelve a romper las bases de los
         // usuarios: la marca ya no las distingue y solo el catálogo las rechaza.
         // Las entradas 2–5 son históricas: se calcularon con el resumen de solo tablas.
-        // Este test solo compara la entrada de VERSION_ESQUEMA_ACTUAL (v6), calculada con
+        // Este test solo compara la entrada de VERSION_ESQUEMA_ACTUAL (v7), calculada con
         // tablas, índices y disparadores.
         static const struct { int version; const char* huella; } HUELLAS_CONOCIDAS[] = {
             { 2, "b7684333c36458b0529308f9130e2a3b105c4cd4086b5f0e470a26ca917eb882" },
@@ -1026,6 +1028,8 @@ private slots:
             // v6: huella del esquema con tablas, índice y disparadores (incluye el cuerpo
             // del disparador: es guardia de release, no forma parte de la validez).
             { 6, "15d99b8628a43a09542db1e0a443c15f52302ba893a6af107445370d9fe7ac3a" },
+            // v7: la posición 0 de los eventos pasa el CHECK de `despues_de_slot`.
+            { 7, "73234f800ffe03c0dbc065fd551da4f8e9d1f962d5983874366ebf3493307322" },
         };
 
         QSqlDatabase db = abrirBaseEnMemoria();

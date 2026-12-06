@@ -12,7 +12,8 @@
  *
  * La franja de clase dura **D**, la hora académica de la configuración global
  * (spec 011): la ventana de la posición k va del fin de la franja k al inicio de
- * la k+1 y la última llega al fin del turno (N5 de la 009). El sobrante de la
+ * la k+1 y la última llega al fin del turno (N5 de la 009). La posición 0 es la
+ * ventana anterior a la primera franja (actos de entrada). El sobrante de la
  * ventana **no** se reparte entre las franjas.
  */
 
@@ -48,8 +49,10 @@ int deficitDeEncaje(const TurnoDTO& turno, int duracionMinutos);
 /// sus horas.
 QString errorDeEncaje(const TurnoDTO& turno, int duracionMinutos);
 
-/// Ventana de la posición `posicion` (1..`numSlots`) con ancho de franja D.
+/// Ventana de la posición `posicion` (0..`numSlots`) con ancho de franja D.
 ///
+/// La posición 0 es la ventana anterior a la primera franja: va del inicio del
+/// turno al inicio de la franja 1, ya desplazado por los eventos de la posición 0.
 /// Devuelve un par de horas inválidas si la posición está fuera de rango, si D no
 /// es positiva o si el turno no tiene una ventana válida.
 QPair<QTime, QTime> ventanaDePosicion(const TurnoDTO& turno, int posicion,

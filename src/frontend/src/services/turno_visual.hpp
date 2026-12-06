@@ -146,10 +146,10 @@ inline Estado construir(const TurnoDTO& turno, int duracionMinutos)
                    i);
             eventosConError.insert(i);
         }
-        if (e.despuesDeSlot < 1 || e.despuesDeSlot > turno.numSlots) {
+        if (e.despuesDeSlot < 0 || e.despuesDeSlot > turno.numSlots) {
             anotar(Severidad::Error,
                    QStringLiteral("El evento «%1» está en la posición %2; debe estar "
-                                  "entre 1 y %3.")
+                                  "entre 0 y %3 (0 = antes de la primera franja).")
                        .arg(e.nombre)
                        .arg(e.despuesDeSlot)
                        .arg(turno.numSlots),
@@ -253,7 +253,7 @@ inline Estado construir(const TurnoDTO& turno, int duracionMinutos)
         const EventoDTO& e = eventos[i];
         if (!e.inicio.isValid() || !e.fin.isValid())
             continue;
-        if (e.despuesDeSlot < 1 || e.despuesDeSlot > turno.numSlots)
+        if (e.despuesDeSlot < 0 || e.despuesDeSlot > turno.numSlots)
             continue;
         if (!eventoDentroDeVentana(e, turno, e.despuesDeSlot, duracionMinutos)) {
             const QPair<QTime, QTime> v =
@@ -274,7 +274,7 @@ inline Estado construir(const TurnoDTO& turno, int duracionMinutos)
     // total cabe en la ventana.
     QMap<int, int> minutosPorPosicion;
     for (const EventoDTO& e : eventos)
-        if (e.despuesDeSlot >= 1 && e.despuesDeSlot <= turno.numSlots
+        if (e.despuesDeSlot >= 0 && e.despuesDeSlot <= turno.numSlots
             && e.duracion > 0)
             minutosPorPosicion[e.despuesDeSlot] += e.duracion;
 
@@ -298,29 +298,19 @@ inline Estado construir(const TurnoDTO& turno, int duracionMinutos)
         }
     }
 
-    // Secuencia real: franja, eventos de su posición, franja…
+    // Secuencia real: eventos de entrada (posición 0), franja, eventos de su
+    // posición, franja…
     QMap<int, QVector<int>> eventosPorPosicion;
     for (int i = 0; i < eventos.size(); ++i) {
         const EventoDTO& e = eventos[i];
-        if (e.despuesDeSlot >= 1 && e.despuesDeSlot <= turno.numSlots
+        if (e.despuesDeSlot >= 0 && e.despuesDeSlot <= turno.numSlots
             && e.duracion > 0)
             eventosPorPosicion[e.despuesDeSlot].append(i);
     }
 
     QTime cursor = turno.inicio;
-    for (int slot = 1; slot <= turno.numSlots; ++slot) {
-        Bloque franja;
-        franja.tipo = TipoBloque::Franja;
-        franja.etiqueta = QStringLiteral("Franja %1").arg(slot);
-        franja.inicio = cursor;
-        franja.fin = cursor.addSecs(duracionMinutos * 60);
-        franja.detalle = QStringLiteral("%1 · %2 min")
-                             .arg(detalle::rango(franja.inicio, franja.fin))
-                             .arg(duracionMinutos);
-        estado.bloques.append(franja);
-        cursor = franja.fin;
-
-        for (int i : eventosPorPosicion.value(slot)) {
+    const auto agregarEventosDe = [&](int posicion) {
+        for (int i : eventosPorPosicion.value(posicion)) {
             const EventoDTO& e = eventos[i];
 
             Bloque bloque;
@@ -344,12 +334,30 @@ inline Estado construir(const TurnoDTO& turno, int duracionMinutos)
 
             if (eventosConError.contains(i))
                 bloque.severidad = Severidad::Error;
-            else if (posicionesDesplazadas.contains(slot))
+            else if (posicionesDesplazadas.contains(posicion))
                 bloque.severidad = Severidad::Aviso;
 
             estado.bloques.append(bloque);
             cursor = bloque.fin;
         }
+    };
+
+    // La posición 0 precede a la primera franja (acto cívico, izada…).
+    agregarEventosDe(0);
+
+    for (int slot = 1; slot <= turno.numSlots; ++slot) {
+        Bloque franja;
+        franja.tipo = TipoBloque::Franja;
+        franja.etiqueta = QStringLiteral("Franja %1").arg(slot);
+        franja.inicio = cursor;
+        franja.fin = cursor.addSecs(duracionMinutos * 60);
+        franja.detalle = QStringLiteral("%1 · %2 min")
+                             .arg(detalle::rango(franja.inicio, franja.fin))
+                             .arg(duracionMinutos);
+        estado.bloques.append(franja);
+        cursor = franja.fin;
+
+        agregarEventosDe(slot);
     }
 
     const int ventanaMin = turno.inicio.secsTo(turno.fin) / 60;

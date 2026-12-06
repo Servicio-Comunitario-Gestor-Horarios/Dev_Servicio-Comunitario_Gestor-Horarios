@@ -354,9 +354,11 @@ private slots:
         QCOMPARE(perfil.planes[0].cargas.size(), 45);
         QCOMPARE(perfil.planes[1].cargas.size(), 50);
 
-        // Tipos de aula (RF-3, RF-5): 1 declarado (cancha) y 2 en las aulas (general + cancha).
-        QCOMPARE(perfil.tiposAula.size(), 1);
-        QCOMPARE(perfil.tiposAula.at(0), QStringLiteral("Cancha"));
+        // Tipos de aula (RF-3, RF-5): los 2 declarados (laboratorio y cancha) más el
+        // general del esquema; en las aulas solo hay general y cancha.
+        QCOMPARE(perfil.tiposAula.size(), 2);
+        QCOMPARE(perfil.tiposAula.at(0), QStringLiteral("Laboratorio"));
+        QCOMPARE(perfil.tiposAula.at(1), QStringLiteral("Cancha"));
         QCOMPARE(tiposDeAulasDe(perfil).size(), 2);
         QVERIFY(tiposDeAulasDe(perfil).contains(QStringLiteral("Aula de estudio")));
         QVERIFY(tiposDeAulasDe(perfil).contains(QStringLiteral("Cancha")));
@@ -533,15 +535,15 @@ private slots:
         QCOMPARE(manana.fin, QTime(12, 40));
         QCOMPARE(manana.numSlots, 8);
         QCOMPARE(manana.eventos.size(), 2);
-        QCOMPARE(manana.eventos[0].nombre, QStringLiteral("Receso"));
-        QCOMPARE(manana.eventos[0].despuesDeSlot, 2);
+        QCOMPARE(manana.eventos[0].nombre, QStringLiteral("Acto cívico"));
+        QCOMPARE(manana.eventos[0].despuesDeSlot, 0);
         QCOMPARE(manana.eventos[0].orden, 1);
         QCOMPARE(manana.eventos[0].duracion, 10);
-        QCOMPARE(manana.eventos[0].inicio, QTime(8, 20));
-        QCOMPARE(manana.eventos[0].fin, QTime(8, 30));
-        QCOMPARE(manana.eventos[1].nombre, QStringLiteral("Acto cívico"));
+        QCOMPARE(manana.eventos[0].inicio, QTime(7, 0));
+        QCOMPARE(manana.eventos[0].fin, QTime(7, 10));
+        QCOMPARE(manana.eventos[1].nombre, QStringLiteral("Receso"));
         QCOMPARE(manana.eventos[1].despuesDeSlot, 2);
-        QCOMPARE(manana.eventos[1].orden, 2);
+        QCOMPARE(manana.eventos[1].orden, 1);
         QCOMPARE(manana.eventos[1].duracion, 10);
         QCOMPARE(manana.eventos[1].inicio, QTime(8, 30));
         QCOMPARE(manana.eventos[1].fin, QTime(8, 40));
@@ -578,7 +580,7 @@ private slots:
         const Recuentos esperados = recuentosEsperados(perfil);
         QCOMPARE(esperados.turnos, 2);
         QCOMPARE(esperados.eventos, 3);
-        QCOMPARE(esperados.tiposAula, 2);
+        QCOMPARE(esperados.tiposAula, 3);
         QCOMPARE(esperados.aulas, 13);
         QCOMPARE(esperados.materias, 85);
         QCOMPARE(esperados.planes, 2);
@@ -1016,8 +1018,8 @@ private slots:
         // Un evento fuera de la ventana de su posición con la duración de 40.
         {
             Perfil perfil = perfilPorDefecto();
-            perfil.turnos[0].eventos[0].inicio = QTime(8, 0);
-            perfil.turnos[0].eventos[0].fin = QTime(8, 10);
+            perfil.turnos[0].eventos[1].inicio = QTime(8, 0);
+            perfil.turnos[0].eventos[1].fin = QTime(8, 10);
             QString error;
             QVERIFY(!validarPerfil(perfil, &error));
             QVERIFY2(error.contains(QStringLiteral("Receso")), qPrintable(error));

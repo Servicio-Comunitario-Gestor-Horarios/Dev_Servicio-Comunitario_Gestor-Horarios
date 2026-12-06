@@ -115,7 +115,9 @@ QPair<QTime, QTime> ventanaDePosicion(const TurnoDTO& turno, int posicion,
 {
     const QPair<QTime, QTime> sinVentana{QTime(), QTime()};
 
-    if (posicion < 1 || posicion > turno.numSlots)
+    // La posición 0 es la ventana previa a la primera franja: empieza con el turno y
+    // termina cuando empieza la franja 1, desplazada por los eventos de esa posición.
+    if (posicion < 0 || posicion > turno.numSlots)
         return sinVentana;
 
     if (duracionMinutos <= 0 || minutosDeVentana(turno) <= 0)

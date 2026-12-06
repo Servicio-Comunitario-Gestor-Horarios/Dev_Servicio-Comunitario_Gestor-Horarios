@@ -107,7 +107,7 @@ puede descartarse y crearse de nuevo (con respaldo obligatorio).
 
 ```cpp
 namespace VersionEsquema {
-constexpr int VERSION_ESQUEMA_ACTUAL = 6;   // v6: tipo general de aula garantizado y protegido
+constexpr int VERSION_ESQUEMA_ACTUAL = 7;   // v7: eventos con posición 0 (antes de la primera franja)
 enum class EstadoApertura { Crear, Abrir, FalloEsquema };
 EstadoApertura decidirApertura(bool existe, int versionArchivo, int versionEsperada); // pura
 int  leerVersionEsquema(QSqlDatabase& db);          // -1 si no es legible
@@ -378,7 +378,8 @@ queda registrado como cambio pendiente: informar y conservar el dato en pantalla
 
 `src/backend/include/backend/services/ServicioTurnosEventos.hpp`. Un **evento** es lo único que
 ocurre dentro de un turno (un descanso, un acto, una pausa…): tiene `id` propio, nombre, posición
-`despuesDeSlot` (`1..numSlots`), `orden` dentro de la posición (`>= 1`) y `duracion` en minutos.
+`despuesDeSlot` (`0..numSlots`, donde **0 = antes de la primera franja** y k = tras la franja k),
+`orden` dentro de la posición (`>= 1`) y `duracion` en minutos.
 
 - **Identidad y orden.** El `id` lo asigna la base y no cambia al editar; `(turno, posición, orden)`
   es único. Al crear, `orden == 0` pide el **automático** (`máximo + 1` de la posición); al editar,
@@ -393,8 +394,9 @@ ocurre dentro de un turno (un descanso, un acto, una pausa…): tiene `id` propi
   **ventana de su posición**; además no puede solaparse con otro evento del turno.
 - **Duración de la franja y encaje.** La franja de clase dura **D**, la hora académica de la
   configuración global (35 por defecto; rango 30–90, §2.4.4); la rejilla **no reparte** la ventana del
-  turno. La ventana de la posición *k* va del fin de la franja *k* al inicio de la *k+1*, con ancho D,
-  y la última llega al fin del turno. Un turno encaja si
+  turno. La ventana de la posición *k* va del fin de la franja *k* al inicio de la *k+1*, con ancho D;
+  la posición 0 es la entrada previa a la primera franja (acto cívico, izada) y desplaza el inicio
+  de la franja 1; la última llega al fin del turno. Un turno encaja si
   `numSlots × D + Σ duracion de los eventos ≤ ventana`; si no, el servicio rechaza el alta o la
   actualización con el turno, D y el déficit, y el mensaje es el de `errorDeEncaje(turno, D)`
   (`calculo_eventos.hpp`, funciones puras; el sobrante de la ventana queda sin usar al final).

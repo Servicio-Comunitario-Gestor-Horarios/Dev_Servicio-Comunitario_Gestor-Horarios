@@ -73,8 +73,9 @@ bool ServicioTurnosEventos::validarEvento(const TurnoDTO& dto, const QString& no
         return false;
     }
 
-    if (despuesDeSlot < 1 || despuesDeSlot > dto.numSlots) {
-        error = QStringLiteral("La posición del evento debe estar entre 1 y %1; se recibió %2.")
+    if (despuesDeSlot < 0 || despuesDeSlot > dto.numSlots) {
+        error = QStringLiteral("La posición del evento debe estar entre 0 y %1 (0 = antes de la"
+                               " primera franja); se recibió %2.")
                     .arg(dto.numSlots)
                     .arg(despuesDeSlot);
         return false;

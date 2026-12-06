@@ -92,14 +92,26 @@ private slots:
         QVERIFY(r.mensajeError.contains("No se encontró"));
     }
 
-    void agregarEvento_posicionCero_rechazada()
+    void agregarEvento_posicionCero_aceptadaAntesDeLaPrimeraFranja()
     {
-        auto r = m_servicio->agregarEvento("Mañana", "Receso", 0, 10);
+        auto r = m_servicio->agregarEvento("Mañana", "Acto cívico", 0, 10);
+
+        QVERIFY2(r.ok, qPrintable(r.mensajeError));
+        QCOMPARE(r.valor.despuesDeSlot, 0);
+        auto turno = m_servicio->obtenerTurno("Mañana").valor;
+        QCOMPARE(turno.eventos.size(), 1);
+        QCOMPARE(turno.eventos.first().nombre, QStringLiteral("Acto cívico"));
+        QCOMPARE(turno.eventos.first().despuesDeSlot, 0);
+    }
+
+    void agregarEvento_posicionNegativa_rechazada()
+    {
+        auto r = m_servicio->agregarEvento("Mañana", "Receso", -1, 10);
 
         QVERIFY(!r.ok);
         QVERIFY(r.mensajeError.contains("posición"));
-        QVERIFY(r.mensajeError.contains("1 y 5"));
-        QVERIFY(r.mensajeError.contains("se recibió 0"));
+        QVERIFY(r.mensajeError.contains("0 y 5"));
+        QVERIFY(r.mensajeError.contains("se recibió -1"));
         QVERIFY(m_servicio->obtenerTurno("Mañana").valor.eventos.isEmpty());
     }
 
@@ -109,7 +121,7 @@ private slots:
 
         QVERIFY(!r.ok);
         QVERIFY(r.mensajeError.contains("posición"));
-        QVERIFY(r.mensajeError.contains("1 y 5"));
+        QVERIFY(r.mensajeError.contains("0 y 5"));
         QVERIFY(r.mensajeError.contains("se recibió 6"));
         QVERIFY(m_servicio->obtenerTurno("Mañana").valor.eventos.isEmpty());
     }
@@ -256,18 +268,17 @@ private slots:
         QVERIFY(r.mensajeError.contains("No se encontró"));
     }
 
-    void actualizarEvento_posicionCero_rechazada()
+    void actualizarEvento_puedeMoverloAntesDeLaPrimeraFranja()
     {
         auto creado = m_servicio->agregarEvento("Mañana", "Receso", 2, 10);
         QVERIFY(creado.ok);
 
         auto r = m_servicio->actualizarEvento(
-            creado.valor.id, "Receso", 0, 10, QTime(), QTime(), 1);
+            creado.valor.id, "Acto cívico", 0, 10, QTime(), QTime(), 1);
 
-        QVERIFY(!r.ok);
-        QVERIFY(r.mensajeError.contains("posición"));
-        QVERIFY(r.mensajeError.contains("se recibió 0"));
-        QCOMPARE(m_servicio->obtenerTurno("Mañana").valor.eventos[0].despuesDeSlot, 2);
+        QVERIFY2(r.ok, qPrintable(r.mensajeError));
+        QCOMPARE(r.valor.despuesDeSlot, 0);
+        QCOMPARE(m_servicio->obtenerTurno("Mañana").valor.eventos[0].despuesDeSlot, 0);
     }
 
     void actualizarEvento_ordenCero_rechazado()
@@ -405,6 +416,35 @@ private slots:
         QVERIFY2(r.ok, qPrintable(r.mensajeError));
         QCOMPARE(r.valor.inicio, QTime(7, 35));
         QCOMPARE(r.valor.fin, QTime(7, 45));
+    }
+
+    void agregarEvento_posicionCero_conHoras_ocupaLaEntradaYDesplazaLaPrimeraFranja()
+    {
+        // La posición 0 va de 07:00 a 07:10 (su propio acto). La franja 1 empieza a
+        // las 07:10 y la ventana de la posición 1 pasa a 07:45–07:55.
+        auto acto = m_servicio->agregarEvento("Mañana", "Acto cívico", 0, 10,
+                                              QTime(7, 0), QTime(7, 10));
+        QVERIFY2(acto.ok, qPrintable(acto.mensajeError));
+
+        auto receso = m_servicio->agregarEvento("Mañana", "Receso", 1, 10,
+                                                QTime(7, 45), QTime(7, 55));
+        QVERIFY2(receso.ok, qPrintable(receso.mensajeError));
+
+        auto turno = m_servicio->obtenerTurno("Mañana").valor;
+        QCOMPARE(turno.eventos.size(), 2);
+        QCOMPARE(turno.eventos[0].despuesDeSlot, 0);
+        QCOMPARE(turno.eventos[1].despuesDeSlot, 1);
+    }
+
+    void agregarEvento_posicionCero_fueraDeLaVentana_rechazado()
+    {
+        auto r = m_servicio->agregarEvento("Mañana", "Acto cívico", 0, 10,
+                                           QTime(7, 5), QTime(7, 15));
+
+        QVERIFY(!r.ok);
+        QVERIFY(r.mensajeError.contains("ventana"));
+        QVERIFY(r.mensajeError.contains("posición 0"));
+        QVERIFY(m_servicio->obtenerTurno("Mañana").valor.eventos.isEmpty());
     }
 
     void agregarEvento_fueraDeLaVentanaDeSuPosicion_rechazado()

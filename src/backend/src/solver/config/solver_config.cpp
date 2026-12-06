@@ -485,8 +485,9 @@ QString validarEventos(const SolverConfig& c)
                 .arg(e.nombre, e.turno);
 
         const int numSlots = turno->slot.size();
-        if (e.despues_de_slot < 1 || e.despues_de_slot > numSlots)
-            return QStringLiteral("V2: el evento «%1» declara la posición %2; debe estar entre 1 y %3.")
+        if (e.despues_de_slot < 0 || e.despues_de_slot > numSlots)
+            return QStringLiteral("V2: el evento «%1» declara la posición %2; debe estar entre 0 "
+                                  "y %3 (0 = antes de la primera franja).")
                 .arg(e.nombre).arg(e.despues_de_slot).arg(numSlots);
 
         if (e.orden < 1)

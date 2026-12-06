@@ -9,6 +9,7 @@
 #include "backend/solver/config/solver_config.hpp"
 #include "common/aforo_aula.hpp"
 #include "common/tipo_general.hpp"
+#include "common/tipos_aula_base.hpp"
 
 namespace seed {
 
@@ -251,9 +252,10 @@ const Perfil& perfilPorDefecto() {
     static const Perfil perfil = [] {
         Perfil p;
 
-        // Catálogo declarado de tipos de aula (RF-3, RF-5): solo la cancha; el tipo general
-        // lo garantiza la creación de la base.
-        p.tiposAula = {aforo_aula::tipoCancha()};
+        // Catálogo declarado de tipos de aula (RF-3, RF-5): los tres básicos del centro.
+        // El general lo garantiza la creación de la base; aquí se declaran los otros dos
+        // con sus literales únicos para que el seed los cree siempre.
+        p.tiposAula = {tipos_aula_base::laboratorio(), tipos_aula_base::cancha()};
 
         // Duración de la hora académica (RF-7): 40 min, valor que el sembrador escribe en la
         // configuración global.
@@ -312,17 +314,17 @@ const Perfil& perfilPorDefecto() {
         p.planes.append(mediaGeneral);
         p.planes.append(cienciasTecnologia);
 
-        // Turnos (RF-7, plan §4.5): 8 franjas de 40 min; la mañana cierra a las 12:40 con
-        // receso y acto cívico (8 × 40 + 20 = 340) y la tarde a las 18:10 con su receso
-        // (8 × 40 + 10 = 330).
+        // Turnos (RF-7, plan §4.5): 8 franjas de 40 min; la mañana abre con el acto cívico
+        // antes de la primera franja (posición 0) y cierra a las 12:40 con el receso
+        // (8 × 40 + 20 = 340); la tarde cierra a las 18:10 con su receso (8 × 40 + 10 = 330).
         {
             TurnoDef manana;
             manana.nombre = QStringLiteral("Mañana");
             manana.inicio = QTime(7, 0);
             manana.fin = QTime(12, 40);
             manana.numSlots = 8;
-            manana.eventos.append(evento("Receso", 2, 1, 10, QTime(8, 20), QTime(8, 30)));
-            manana.eventos.append(evento("Acto cívico", 2, 2, 10, QTime(8, 30), QTime(8, 40)));
+            manana.eventos.append(evento("Acto cívico", 0, 1, 10, QTime(7, 0), QTime(7, 10)));
+            manana.eventos.append(evento("Receso", 2, 1, 10, QTime(8, 30), QTime(8, 40)));
             p.turnos.append(manana);
 
             TurnoDef tarde;
@@ -627,9 +629,9 @@ bool validarPerfil(const Perfil& perfil, QString* error) {
                 return falla(QStringLiteral("El turno «%1» tiene un evento sin nombre.")
                                  .arg(turno.nombre));
             }
-            if (evento.despuesDeSlot < 1 || evento.despuesDeSlot > turno.numSlots) {
+            if (evento.despuesDeSlot < 0 || evento.despuesDeSlot > turno.numSlots) {
                 return falla(QStringLiteral("El evento «%1» del turno «%2» tiene la posición %3 "
-                                            "fuera de 1..%4.")
+                                            "fuera de 0..%4 (0 = antes de la primera franja).")
                                  .arg(evento.nombre, turno.nombre)
                                  .arg(evento.despuesDeSlot)
                                  .arg(turno.numSlots));
