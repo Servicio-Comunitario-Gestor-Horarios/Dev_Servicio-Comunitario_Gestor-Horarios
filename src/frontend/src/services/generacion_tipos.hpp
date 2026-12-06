@@ -23,7 +23,8 @@ struct ParametrosCurso {
     int numEstudiantes = 0;   ///< Número de estudiantes del curso.
 };
 
-/// Materia seleccionada con su ámbito de plan (vacío = cualquier plan).
+/// Materia seleccionada con su ámbito de plan. El vacío solo aparece en filas
+/// heredadas: el solver lo sigue tratando como «cualquier plan».
 struct MateriaSeleccion {
     QString nombre;
     QString plan;

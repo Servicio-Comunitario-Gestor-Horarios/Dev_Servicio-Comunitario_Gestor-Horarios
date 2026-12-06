@@ -659,6 +659,42 @@ private slots:
         QVERIFY(m_servicio->obtenerProfesor("P-1852").valor.materias.isEmpty());
     }
 
+    void reemplazarMaterias_conservaFilasHeredadasSinPlan() {
+        QVERIFY(m_servicio->crearProfesor(
+            "P-1872", "Dr. Heredado", "heredado@uni.edu").ok);
+        auto materia = m_servicioMaterias->crearMateria("Heredada", QString(),
+                                                        m_idTipoAula);
+        QVERIFY(materia.ok);
+        QVERIFY(crearPlanConMateria("31059", materia.valor.id));
+
+        // Simula una fila migrada de v8/v9: materia con plan vacío.
+        QSqlQuery heredada(m_dbManager->database());
+        heredada.prepare(QStringLiteral(
+            "INSERT INTO Profesor_Materia "
+            "(id_Profesor, id_Materia, codigo_PlanEstudio) "
+            "VALUES ('P-1872', :idMateria, '')"));
+        heredada.bindValue(QStringLiteral(":idMateria"), materia.valor.id);
+        QVERIFY2(heredada.exec(), qPrintable(heredada.lastError().text()));
+
+        MateriaAsignadaDTO sinPlan;
+        sinPlan.id = materia.valor.id;
+        MateriaAsignadaDTO conPlan;
+        conPlan.id = materia.valor.id;
+        conPlan.plan = QStringLiteral("31059");
+
+        QString error;
+        QVERIFY2(m_servicio->reemplazarMaterias("P-1872", {sinPlan, conPlan}, error),
+                 qPrintable(error));
+
+        const auto obtenido = m_servicio->obtenerProfesor("P-1872");
+        QCOMPARE(obtenido.valor.materias.size(), 2);
+        QSet<QString> planes;
+        for (const MateriaAsignadaDTO& m : obtenido.valor.materias)
+            planes.insert(m.plan);
+        QVERIFY(planes.contains(QString()));
+        QVERIFY(planes.contains(QStringLiteral("31059")));
+    }
+
     void asignarMateria_planInexistente_falla() {
         QVERIFY(m_servicio->crearProfesor(
             "P-1860", "Dr. Plan", "plan2@uni.edu").ok);

@@ -96,6 +96,12 @@ private:
     /// Comprueba que la materia exista en el catálogo global.
     bool materiaExiste(int idMateria) const;
 
+    /// Rechaza quitar del plan materias que algún docente imparte o suplencia
+    /// en ese plan, para no dejar asignaciones fuera del catálogo del plan.
+    bool validarMateriasEnUso(const QString& codigo,
+                              const QVector<PlanMateriaDTO>& materias,
+                              QString& error) const;
+
     /// Indica si `codigo` está formado solo por dígitos (código numérico).
     static bool esCodigoNumerico(const QString& codigo);
 

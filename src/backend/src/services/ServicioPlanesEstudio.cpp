@@ -147,6 +147,65 @@ bool ServicioPlanesEstudio::materiaExiste(int idMateria) const {
     return query.next();
 }
 
+bool ServicioPlanesEstudio::validarMateriasEnUso(
+    const QString& codigo, const QVector<PlanMateriaDTO>& materias,
+    QString& error) const {
+    QSet<int> materiasNuevas;
+    for (const PlanMateriaDTO& materia : materias)
+        materiasNuevas.insert(materia.idMateria);
+
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral(
+        "SELECT pm.id_Materia, m.nombre, pm.id_Profesor "
+        "FROM Profesor_Materia pm JOIN Materias m ON m.id = pm.id_Materia "
+        "WHERE pm.codigo_PlanEstudio = :codigoTitular "
+        "UNION "
+        "SELECT pms.id_Materia, m.nombre, pms.id_Profesor "
+        "FROM Profesor_Materia_Suplente pms JOIN Materias m ON m.id = pms.id_Materia "
+        "WHERE pms.codigo_PlanEstudio = :codigoSuplente"));
+    query.bindValue(QStringLiteral(":codigoTitular"), codigo.trimmed());
+    query.bindValue(QStringLiteral(":codigoSuplente"), codigo.trimmed());
+
+    if (!query.exec()) {
+        qCritical() << "Error al comprobar las materias usadas por docentes:"
+                    << query.lastError().text();
+        error = QStringLiteral(
+            "No se pudieron comprobar las materias asignadas a los docentes.");
+        return false;
+    }
+
+    // Materia → docentes que la usan en este plan y que ya no estaría en el plan.
+    QMap<QString, QSet<QString>> docentesPorMateria;
+    while (query.next()) {
+        const int idMateria = query.value(0).toInt();
+        if (materiasNuevas.contains(idMateria))
+            continue;
+        const QString nombre = query.value(1).toString();
+        const QString docente = query.value(2).toString();
+        docentesPorMateria[nombre].insert(docente);
+    }
+
+    if (docentesPorMateria.isEmpty())
+        return true;
+
+    QStringList detalles;
+    for (auto it = docentesPorMateria.constBegin();
+         it != docentesPorMateria.constEnd(); ++it) {
+        const int docentes = it.value().size();
+        detalles << QStringLiteral("«%1» (%2 %3)")
+                        .arg(it.key())
+                        .arg(docentes)
+                        .arg(docentes == 1 ? QStringLiteral("docente")
+                                           : QStringLiteral("docentes"));
+    }
+
+    error = QStringLiteral(
+                "No se puede quitar del plan «%1»: %2. "
+                "Quita primero esas asignaciones desde Docentes.")
+                .arg(codigo.trimmed(), detalles.join(QStringLiteral(", ")));
+    return false;
+}
+
 PlanDTO ServicioPlanesEstudio::mapearARecord(const QSqlRecord& record) const {
     PlanDTO dto;
     dto.codigo = record.value("codigo").toString();
@@ -379,6 +438,10 @@ Resultado<PlanDTO> ServicioPlanesEstudio::actualizarPlanCompleto(
             return Resultado<PlanDTO>::error(
                 "Una de las materias seleccionadas ya no existe en el catálogo.");
         }
+    }
+
+    if (!validarMateriasEnUso(codigoLimpio, materias, error)) {
+        return Resultado<PlanDTO>::error(error);
     }
 
     if (!m_db.transaction()) {

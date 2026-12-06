@@ -49,7 +49,8 @@ public:
     bool eliminarDocente(const QString& id);
 
     // NUEVO: Manejo de materias asignadas a un docente
-    bool asignarMateriaPorNombre(const QString& idProfesor, const QString& nombreMateria);
+    bool asignarMateriaPorNombre(const QString& idProfesor, const QString& nombreMateria,
+                                 const QString& plan);
     bool limpiarMaterias(const QString& idProfesor);
 
     /**

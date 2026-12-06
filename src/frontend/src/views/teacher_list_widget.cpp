@@ -50,8 +50,10 @@ QStringList diasPlanificados(int numDias)
 
 QString etiquetaMateria(const QString& nombre, const QString& plan)
 {
+    // Las filas heredadas sin plan se muestran explícitamente para que el
+    // usuario pueda retirarlas o volver a asignarlas dentro de un plan.
     return plan.trimmed().isEmpty()
-               ? nombre
+               ? QStringLiteral("%1 — (sin plan)").arg(nombre)
                : QStringLiteral("%1 — %2").arg(nombre, plan.trimmed());
 }
 
@@ -69,8 +71,8 @@ QStringList etiquetasDe(const QVector<MateriaAsignadaDTO>& materias)
     return etiquetas;
 }
 
-/// Opciones de materia para el selector: la materia global y una entrada por
-/// plan en el que participa. Devuelve las etiquetas y llena `mapa`.
+/// Opciones de materia para el selector: una entrada por cada plan en el que
+/// participa la materia. Devuelve las etiquetas y llena `mapa`.
 void conservarSeleccionadas(const QStringList& etiquetas,
                             const QHash<QString, MateriaAsignadaDTO>& previas,
                             QHash<QString, MateriaAsignadaDTO>& actuales)
@@ -106,10 +108,6 @@ QStringList opcionesMaterias(NucleoDatos* nucleo,
         asignacion.plan = plan.trimmed();
         mapa.insert(etiqueta, asignacion);
     };
-
-    // Una entrada global por materia.
-    for (const MateriaDTO& materia : materias.valor)
-        agregar(materia.id, materia.nombre, QString());
 
     // Una entrada por cada plan que incluya la materia.
     const auto planes = nucleo->listarPlanes();
@@ -815,7 +813,8 @@ void TeacherListWidget::cargarDocenteActual()
     m_titulares = etiquetasDe(profe.materias);
     m_suplentes = etiquetasDe(profe.materiasSuplentes);
 
-    // Opciones visibles (materia global + materia por plan) y mapa para guardar.
+    // Opciones visibles (materia por plan) y mapa para guardar. Las
+    // asignaciones heredadas sin plan se añaden después para poder retirarlas.
     opcionesMaterias(m_nucleo, m_opcionesMaterias);
     for (const MateriaAsignadaDTO& materia : profe.materias)
         m_opcionesMaterias.insert(etiquetaMateria(materia), materia);
@@ -1095,14 +1094,27 @@ void TeacherListWidget::gestionarTitulares()
         return;
 
     const QHash<QString, MateriaAsignadaDTO> previas = m_opcionesMaterias;
-    const QStringList disponibles = opcionesMaterias(m_nucleo, m_opcionesMaterias);
+    QStringList disponibles = opcionesMaterias(m_nucleo, m_opcionesMaterias);
     conservarSeleccionadas(m_titulares + m_suplentes, previas, m_opcionesMaterias);
+    for (const QString& etiqueta : m_titulares + m_suplentes) {
+        if (!disponibles.contains(etiqueta))
+            disponibles << etiqueta;
+    }
+
+    if (disponibles.isEmpty()) {
+        QMessageBox::information(
+            this, QStringLiteral("Sin materias en planes"),
+            QStringLiteral("No hay materias asignadas a ningún plan de estudios. "
+                           "Crea un plan y añade sus materias antes de asignarlas "
+                           "a un docente."));
+        return;
+    }
 
     SelectorMateriasDialog dialogo(
         disponibles, m_titulares, this, QStringLiteral("Materias que dicta"),
         QStringLiteral("Marca las materias que este docente imparte como titular. "
-                       "«Materia — plan» limita la cualificación a ese plan; sin sufijo, "
-                       "vale para cualquier plan. Al marcarlas aquí se quitan de suplentes."));
+                       "Cada materia se elige dentro de un plan de estudios. "
+                       "Al marcarlas aquí se quitan de suplentes."));
     if (dialogo.exec() != QDialog::Accepted)
         return;
 
@@ -1133,14 +1145,27 @@ void TeacherListWidget::gestionarSuplentes()
         return;
 
     const QHash<QString, MateriaAsignadaDTO> previas = m_opcionesMaterias;
-    const QStringList disponibles = opcionesMaterias(m_nucleo, m_opcionesMaterias);
+    QStringList disponibles = opcionesMaterias(m_nucleo, m_opcionesMaterias);
     conservarSeleccionadas(m_titulares + m_suplentes, previas, m_opcionesMaterias);
+    for (const QString& etiqueta : m_titulares + m_suplentes) {
+        if (!disponibles.contains(etiqueta))
+            disponibles << etiqueta;
+    }
+
+    if (disponibles.isEmpty()) {
+        QMessageBox::information(
+            this, QStringLiteral("Sin materias en planes"),
+            QStringLiteral("No hay materias asignadas a ningún plan de estudios. "
+                           "Crea un plan y añade sus materias antes de asignarlas "
+                           "a un docente."));
+        return;
+    }
 
     SelectorMateriasDialog dialogo(
         disponibles, m_suplentes, this, QStringLiteral("Materias suplentes"),
-        QStringLiteral("Marca las materias en las que este docente puede actuar como suplente. "
-                       "«Materia — plan» limita la suplencia a ese plan; sin sufijo, vale para "
-                       "cualquier plan. Al marcarlas aquí se quitan de titulares."));
+        QStringLiteral("Marca las materias en las que este docente puede actuar como "
+                       "suplente, siempre dentro de un plan de estudios. "
+                       "Al marcarlas aquí se quitan de titulares."));
     if (dialogo.exec() != QDialog::Accepted)
         return;
 

@@ -149,7 +149,8 @@ private slots:
         QCOMPARE(dependenciasDe(QStringLiteral("aula")).size(), 1);
         QCOMPARE(dependenciasDe(QStringLiteral("curso")).size(), 0); // ya no arrastra nada
         QCOMPARE(dependenciasDe(QStringLiteral("turno")).size(), 2);
-        QCOMPARE(dependenciasDe(QStringLiteral("plan")).size(), 1);  // sin plan -> cursos
+        // plan → vínculos plan-materia + asignaciones titulares y suplentes del plan
+        QCOMPARE(dependenciasDe(QStringLiteral("plan")).size(), 3);
         QCOMPARE(dependenciasDe(QStringLiteral("profesor")).size(), 4);
 
         QVERIFY(dependenciasDe(QStringLiteral("inexistente")).isEmpty());

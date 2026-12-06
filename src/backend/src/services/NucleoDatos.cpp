@@ -118,12 +118,15 @@ bool NucleoDatos::eliminarDocente(const QString& id) {
         [this, id]() { return m_profesor.eliminarProfesor(id); });
 }
 
-bool NucleoDatos::asignarMateriaPorNombre(const QString& idProfesor, const QString& nombreMateria) {
+bool NucleoDatos::asignarMateriaPorNombre(const QString& idProfesor,
+                                          const QString& nombreMateria,
+                                          const QString& plan) {
     return conPendienteBool(
         m_pendientes, QStringLiteral("docente_materia"), idProfesor, TipoOperacion::Alta,
-        QStringLiteral("Pendiente de asignar materia %1 al docente %2").arg(nombreMateria, idProfesor),
-        [this, idProfesor, nombreMateria]() {
-            return m_profesor.asignarMateriaPorNombre(idProfesor, nombreMateria);
+        QStringLiteral("Pendiente de asignar materia %1 al docente %2 en el plan %3")
+            .arg(nombreMateria, idProfesor, plan),
+        [this, idProfesor, nombreMateria, plan]() {
+            return m_profesor.asignarMateriaPorNombre(idProfesor, nombreMateria, plan);
         });
 }
 

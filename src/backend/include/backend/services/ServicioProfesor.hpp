@@ -22,7 +22,7 @@ struct DisponibilidadDTO {
 struct MateriaAsignadaDTO {
     int id = 0;                  ///< id_Materia en la tabla Materias
     QString nombre;
-    QString plan;                ///< Código de plan; vacío = cualquier plan
+    QString plan;                ///< Código de plan; vacío solo en filas heredadas
 };
 
 /// Representación persistente de un Profesor.
@@ -81,11 +81,13 @@ public:
                                   const QVector<FranjaHoraria>& franjas,
                                   QString& error);
 
-    // Materias (N:M con ámbito de plan; plan vacío = cualquier plan)
+    // Materias (N:M con ámbito de plan; toda asignación nueva exige un plan)
     bool asignarMateria(const QString& idProfesor, int idMateria,
-                        const QString& plan = QString());
+                        const QString& plan);
     bool asignarMateriaPorNombre(const QString& idProfesor, const QString& nombreMateria,
-                                 const QString& plan = QString());
+                                 const QString& plan);
+    /// `quitarMateria` conserva el plan por defecto para poder limpiar filas
+    /// heredadas que se guardaron con plan vacío.
     bool quitarMateria(const QString& idProfesor, int idMateria,
                        const QString& plan = QString());
     bool limpiarMaterias(const QString& idProfesor);
@@ -96,7 +98,7 @@ public:
 
     // Materias suplentes (misma semántica de plan)
     bool asignarMateriaSuplente(const QString& idProfesor, int idMateria,
-                                const QString& plan = QString());
+                                const QString& plan);
     bool quitarMateriaSuplente(const QString& idProfesor, int idMateria,
                                const QString& plan = QString());
     bool limpiarMateriasSuplentes(const QString& idProfesor);
@@ -124,6 +126,10 @@ private:
     bool cargarPreferencias(ProfesorDTO& dto) const;
     bool cargarMaterias(ProfesorDTO& dto) const;
 
-    /// Valida que `plan` esté vacío o exista en `PlanEstudio`.
+    /// Valida que `plan` no esté vacío y exista en `PlanEstudio`.
     bool validarPlan(const QString& plan, QString& error) const;
+
+    /// Valida que la materia esté incluida en el plan (algún año con carga).
+    bool validarMateriaEnPlan(int idMateria, const QString& plan,
+                              QString& error) const;
 };

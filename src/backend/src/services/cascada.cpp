@@ -36,6 +36,21 @@ QVector<RelacionCascada> dependenciasDe(const QString& dominio)
             QStringLiteral("codigo_PlanEstudio"), QStringLiteral("rowid"),
             QStringLiteral("codigo_PlanEstudio"), QStringLiteral("Materia del plan"), false));
 
+        // Asignaciones docentes con ámbito en el plan: se eliminan con él para
+        // no dejar cualificaciones que apunten a un plan inexistente.
+        relaciones.append(relacion(
+            QStringLiteral("profesor_materia"), QStringLiteral("Profesor_Materia"),
+            QStringLiteral("codigo_PlanEstudio"), QStringLiteral("id_Profesor"),
+            QStringLiteral("id_Profesor"),
+            QStringLiteral("Docente que imparte una materia del plan"), false));
+
+        relaciones.append(relacion(
+            QStringLiteral("profesor_materia_suplente"),
+            QStringLiteral("Profesor_Materia_Suplente"),
+            QStringLiteral("codigo_PlanEstudio"), QStringLiteral("id_Profesor"),
+            QStringLiteral("id_Profesor"),
+            QStringLiteral("Docente que puede suplir una materia del plan"), false));
+
     }
     else if (dominio == QStringLiteral("materia"))
     {

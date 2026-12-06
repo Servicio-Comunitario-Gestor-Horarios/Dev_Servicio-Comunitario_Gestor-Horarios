@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <QDebug>
+#include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QSqlRecord>
@@ -19,6 +20,27 @@ namespace
     QString planAlmacenado(const QString& plan)
     {
         return plan.isNull() ? QStringLiteral("") : plan.trimmed();
+    }
+
+    /// Materias que el docente ya tenía sin plan (filas heredadas de versiones
+    /// anteriores). Se permite conservarlas al reemplazar, pero no crearlas.
+    QSet<int> materiasSinPlan(QSqlDatabase& db, const QString& tabla,
+                              const QString& idProfesor)
+    {
+        QSet<int> ids;
+        QSqlQuery query(db);
+        query.prepare(QStringLiteral(
+            "SELECT id_Materia FROM %1 "
+            "WHERE id_Profesor = :id AND codigo_PlanEstudio = ''").arg(tabla));
+        query.bindValue(QStringLiteral(":id"), idProfesor);
+        if (!query.exec())
+        {
+            qCritical() << "Error al leer materias heredadas:" << query.lastError().text();
+            return ids;
+        }
+        while (query.next())
+            ids.insert(query.value(0).toInt());
+        return ids;
     }
 } // namespace
 
@@ -49,7 +71,11 @@ bool ServicioProfesor::validarPlan(const QString& plan, QString& error) const
 {
     const QString codigo = plan.trimmed();
     if (codigo.isEmpty())
-        return true;
+    {
+        error = QStringLiteral(
+            "Cada materia del docente debe pertenecer a un plan de estudios.");
+        return false;
+    }
 
     QSqlQuery q(m_db);
     q.prepare(QStringLiteral("SELECT 1 FROM PlanEstudio WHERE codigo = :codigo"));
@@ -61,6 +87,31 @@ bool ServicioProfesor::validarPlan(const QString& plan, QString& error) const
     }
 
     return true;
+}
+
+bool ServicioProfesor::validarMateriaEnPlan(int idMateria, const QString& plan,
+                                            QString& error) const
+{
+    const QString codigo = plan.trimmed();
+
+    QSqlQuery incluida(m_db);
+    incluida.prepare(QStringLiteral(
+        "SELECT 1 FROM PlanEstudio_Materia "
+        "WHERE codigo_PlanEstudio = :codigo AND id_Materia = :idMateria LIMIT 1"));
+    incluida.bindValue(QStringLiteral(":codigo"), codigo);
+    incluida.bindValue(QStringLiteral(":idMateria"), idMateria);
+    if (incluida.exec() && incluida.next())
+        return true;
+
+    QSqlQuery materia(m_db);
+    materia.prepare(QStringLiteral("SELECT nombre FROM Materias WHERE id = :id"));
+    materia.bindValue(QStringLiteral(":id"), idMateria);
+    const QString nombre = (materia.exec() && materia.next())
+                               ? materia.value(0).toString()
+                               : QStringLiteral("La materia seleccionada");
+    error = QStringLiteral("La materia «%1» no forma parte del plan «%2».")
+                .arg(nombre, codigo);
+    return false;
 }
 
 bool ServicioProfesor::validarProfesor(const QString& id,
@@ -521,7 +572,7 @@ bool ServicioProfesor::asignarMateria(const QString& idProfesor, int idMateria,
     if (idProfesor.trimmed().isEmpty() || idMateria <= 0) return false;
 
     QString error;
-    if (!validarPlan(plan, error)) {
+    if (!validarPlan(plan, error) || !validarMateriaEnPlan(idMateria, plan, error)) {
         qWarning() << error;
         return false;
     }
@@ -607,6 +658,27 @@ bool ServicioProfesor::reemplazarMaterias(const QString& idProfesor,
         return false;
     }
 
+    // Valida toda la selección antes de borrar nada: si algo falla, el docente
+    // conserva exactamente las materias que tenía.
+    const QSet<int> heredadas =
+        materiasSinPlan(m_db, QStringLiteral("Profesor_Materia"), idLimpio);
+    for (const MateriaAsignadaDTO& materia : materias) {
+        if (materia.id <= 0) {
+            error = QStringLiteral("Hay una materia inválida en la selección.");
+            return false;
+        }
+        if (materia.plan.trimmed().isEmpty()) {
+            if (!heredadas.contains(materia.id)) {
+                error = QStringLiteral(
+                    "Cada materia del docente debe pertenecer a un plan de estudios.");
+                return false;
+            }
+        } else if (!validarPlan(materia.plan, error)
+                   || !validarMateriaEnPlan(materia.id, materia.plan, error)) {
+            return false;
+        }
+    }
+
     if (!limpiarMaterias(idLimpio)) {
         error = QStringLiteral("No se pudieron reemplazar las materias del docente.");
         return false;
@@ -619,13 +691,6 @@ bool ServicioProfesor::reemplazarMaterias(const QString& idProfesor,
         "VALUES (:id_Profesor, :id_Materia, :plan)");
 
     for (const MateriaAsignadaDTO& materia : materias) {
-        if (materia.id <= 0) {
-            error = QStringLiteral("Hay una materia inválida en la selección.");
-            return false;
-        }
-        if (!validarPlan(materia.plan, error))
-            return false;
-
         insertar.bindValue(":id_Profesor", idLimpio);
         insertar.bindValue(":id_Materia", materia.id);
         insertar.bindValue(":plan", planAlmacenado(materia.plan));
@@ -646,7 +711,7 @@ bool ServicioProfesor::asignarMateriaSuplente(const QString& idProfesor, int idM
     if (idProfesor.trimmed().isEmpty() || idMateria <= 0) return false;
 
     QString error;
-    if (!validarPlan(plan, error)) {
+    if (!validarPlan(plan, error) || !validarMateriaEnPlan(idMateria, plan, error)) {
         qWarning() << error;
         return false;
     }
@@ -710,6 +775,27 @@ bool ServicioProfesor::reemplazarMateriasSuplentes(
         return false;
     }
 
+    // Igual que las titulares: valida antes de borrar y conserva las filas
+    // heredadas que ya estaban sin plan.
+    const QSet<int> heredadas =
+        materiasSinPlan(m_db, QStringLiteral("Profesor_Materia_Suplente"), idLimpio);
+    for (const MateriaAsignadaDTO& materia : materias) {
+        if (materia.id <= 0) {
+            error = QStringLiteral("Hay una materia suplente inválida en la selección.");
+            return false;
+        }
+        if (materia.plan.trimmed().isEmpty()) {
+            if (!heredadas.contains(materia.id)) {
+                error = QStringLiteral(
+                    "Cada materia del docente debe pertenecer a un plan de estudios.");
+                return false;
+            }
+        } else if (!validarPlan(materia.plan, error)
+                   || !validarMateriaEnPlan(materia.id, materia.plan, error)) {
+            return false;
+        }
+    }
+
     if (!limpiarMateriasSuplentes(idLimpio)) {
         error = QStringLiteral("No se pudieron reemplazar las materias suplentes del docente.");
         return false;
@@ -722,13 +808,6 @@ bool ServicioProfesor::reemplazarMateriasSuplentes(
         "VALUES (:id_Profesor, :id_Materia, :plan)");
 
     for (const MateriaAsignadaDTO& materia : materias) {
-        if (materia.id <= 0) {
-            error = QStringLiteral("Hay una materia suplente inválida en la selección.");
-            return false;
-        }
-        if (!validarPlan(materia.plan, error))
-            return false;
-
         insertar.bindValue(":id_Profesor", idLimpio);
         insertar.bindValue(":id_Materia", materia.id);
         insertar.bindValue(":plan", planAlmacenado(materia.plan));
