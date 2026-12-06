@@ -461,6 +461,11 @@ bool NucleoDatos::eliminarTurno(const QString& nombre) {
         [this, nombre]() { return m_turnos.eliminarTurno(nombre); });
 }
 
+Resultado<QVector<TurnoDTO>> NucleoDatos::guardarTurnos(
+    const QVector<TurnoDTO>& turnos) {
+    return m_turnos.guardarTurnos(turnos);
+}
+
 Resultado<EventoDTO> NucleoDatos::agregarEvento(const QString& turno, const QString& nombre,
                                                      int despuesDeSlot, int duracion,
                                                      const QTime& inicio, const QTime& fin,

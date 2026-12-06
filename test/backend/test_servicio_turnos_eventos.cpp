@@ -50,6 +50,30 @@ private slots:
         QVERIFY2(resultado.ok, qPrintable(resultado.mensajeError));
     }
 
+    static TurnoDTO turno(const QString& nombre, const QTime& inicio, const QTime& fin,
+                          int numSlots)
+    {
+        TurnoDTO t;
+        t.nombre = nombre;
+        t.inicio = inicio;
+        t.fin = fin;
+        t.numSlots = numSlots;
+        return t;
+    }
+
+    static EventoDTO evento(const QString& nombre, int posicion, int orden, int duracion,
+                            const QTime& inicio = QTime(), const QTime& fin = QTime())
+    {
+        EventoDTO e;
+        e.nombre = nombre;
+        e.despuesDeSlot = posicion;
+        e.orden = orden;
+        e.duracion = duracion;
+        e.inicio = inicio;
+        e.fin = fin;
+        return e;
+    }
+
     // ─── Validaciones del alta ──────────────────────────────────────────────
 
     void agregarEvento_nombreVacio_rechazado()
@@ -733,6 +757,97 @@ private slots:
                      QStringLiteral("No se pudo consultar la duración de la hora académica")),
                  qPrintable(evento.mensajeError));
         QVERIFY(m_servicio->obtenerTurno("Base").valor.eventos.isEmpty());
+    }
+
+    // ─── Guardado conjunto (Configuración → Turnos) ────────────────────────
+
+    void guardarTurnos_reemplazaElConjuntoYLosEventos()
+    {
+        TurnoDTO manana = turno(QStringLiteral("Mañana"), QTime(7, 0), QTime(12, 0), 5);
+        manana.eventos = {evento(QStringLiteral("Receso"), 2, 1, 10)};
+        TurnoDTO tarde = turno(QStringLiteral("Tarde"), QTime(13, 0), QTime(18, 0), 4);
+
+        const auto resultado = m_servicio->guardarTurnos({manana, tarde});
+        QVERIFY2(resultado.ok, qPrintable(resultado.mensajeError));
+        QCOMPARE(resultado.valor.size(), 2);
+
+        const auto guardada = m_servicio->obtenerTurno(QStringLiteral("Mañana")).valor;
+        QCOMPARE(guardada.eventos.size(), 1);
+        QCOMPARE(guardada.eventos[0].nombre, QStringLiteral("Receso"));
+        QCOMPARE(guardada.eventos[0].despuesDeSlot, 2);
+        QCOMPARE(guardada.eventos[0].orden, 1);
+
+        QCOMPARE(m_servicio->obtenerTurno(QStringLiteral("Tarde")).valor.numSlots, 4);
+    }
+
+    void guardarTurnos_eventoFueraDeVentana_rechazaSinEscribir()
+    {
+        TurnoDTO manana = turno(QStringLiteral("Mañana"), QTime(7, 0), QTime(12, 0), 5);
+        manana.eventos = {evento(QStringLiteral("Receso"), 1, 1, 10,
+                                 QTime(12, 30), QTime(12, 40))};
+
+        const auto resultado = m_servicio->guardarTurnos({manana});
+        QVERIFY(!resultado.ok);
+        QVERIFY(resultado.mensajeError.contains(QStringLiteral("ventana"))
+                || resultado.mensajeError.contains(QStringLiteral("no cabe")));
+
+        // La transacción no escribió nada: el turno conserva sus 5 franjas y
+        // no tiene eventos.
+        const auto guardada = m_servicio->obtenerTurno(QStringLiteral("Mañana")).valor;
+        QCOMPARE(guardada.numSlots, 5);
+        QVERIFY(guardada.eventos.isEmpty());
+    }
+
+    void guardarTurnos_eliminaTurnoSinCursos()
+    {
+        TurnoDTO manana = turno(QStringLiteral("Mañana"), QTime(7, 0), QTime(12, 0), 5);
+
+        const auto resultado = m_servicio->guardarTurnos({manana});
+        QVERIFY2(resultado.ok, qPrintable(resultado.mensajeError));
+        QVERIFY(!m_servicio->obtenerTurno(QStringLiteral("Tarde")).ok);
+    }
+
+    void guardarTurnos_noEliminaTurnoConCursos()
+    {
+        QSqlQuery insertar(m_dbManager->database());
+        QVERIFY2(insertar.exec(
+                     QStringLiteral("INSERT INTO Cursos (anio, seccion, turno) "
+                                    "VALUES (1, 'A', 'Tarde')")),
+                 qPrintable(insertar.lastError().text()));
+
+        TurnoDTO manana = turno(QStringLiteral("Mañana"), QTime(7, 0), QTime(12, 0), 5);
+        const auto resultado = m_servicio->guardarTurnos({manana});
+
+        QVERIFY(!resultado.ok);
+        QVERIFY(resultado.mensajeError.contains(QStringLiteral("cursos")));
+        QVERIFY(m_servicio->obtenerTurno(QStringLiteral("Tarde")).ok);
+    }
+
+    void guardarTurnos_asignaOrdenAutomaticoPorPosicion()
+    {
+        TurnoDTO manana = turno(QStringLiteral("Mañana"), QTime(7, 0), QTime(12, 0), 5);
+        manana.eventos = {evento(QStringLiteral("Primero"), 2, 0, 10),
+                          evento(QStringLiteral("Segundo"), 2, 0, 5)};
+
+        const auto resultado = m_servicio->guardarTurnos({manana});
+        QVERIFY2(resultado.ok, qPrintable(resultado.mensajeError));
+
+        const auto guardada = m_servicio->obtenerTurno(QStringLiteral("Mañana")).valor;
+        QCOMPARE(guardada.eventos.size(), 2);
+        QCOMPARE(guardada.eventos[0].orden, 1);
+        QCOMPARE(guardada.eventos[1].orden, 2);
+    }
+
+    void guardarTurnos_ordenDuplicado_rechazaSinEscribir()
+    {
+        TurnoDTO manana = turno(QStringLiteral("Mañana"), QTime(7, 0), QTime(12, 0), 5);
+        manana.eventos = {evento(QStringLiteral("A"), 2, 1, 10),
+                          evento(QStringLiteral("B"), 2, 1, 5)};
+
+        const auto resultado = m_servicio->guardarTurnos({manana});
+        QVERIFY(!resultado.ok);
+        QVERIFY(resultado.mensajeError.contains(QStringLiteral("orden 1")));
+        QVERIFY(m_servicio->obtenerTurno(QStringLiteral("Mañana")).valor.eventos.isEmpty());
     }
 
     // ─── Compatibilidad retirada (T9) ─────────────────────────────────────

@@ -67,6 +67,14 @@ public:
 
     bool eliminarTurno(const QString& nombre);
 
+    /// Reemplaza el conjunto completo de turnos y sus eventos en UNA transacción.
+    ///
+    /// Valida nombres únicos, el encaje con la duración vigente y cada evento
+    /// (posición, orden, ventana, solapes). Los eventos con `orden <= 0` reciben
+    /// el siguiente orden de su posición. No elimina un turno que tenga cursos
+    /// asignados: devuelve error y no escribe nada.
+    Resultado<QVector<TurnoDTO>> guardarTurnos(const QVector<TurnoDTO>& turnos);
+
     // ─── Eventos ──────────────────────────────────────────────────────────
 
     /// Alta de un evento. `orden == 0` pide el automático (máximo + 1 de la

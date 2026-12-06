@@ -1,6 +1,8 @@
 #include "backend/services/ServicioTurnosEventos.hpp"
 
 #include <QDebug>
+#include <QMap>
+#include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QStringList>
@@ -462,6 +464,195 @@ bool ServicioTurnosEventos::eliminarTurno(const QString& nombre) {
 
     m_db.commit();
     return true;
+}
+
+Resultado<QVector<TurnoDTO>> ServicioTurnosEventos::guardarTurnos(
+    const QVector<TurnoDTO>& turnos) {
+    const auto duracion = duracionEfectiva();
+    if (!duracion.ok)
+        return Resultado<QVector<TurnoDTO>>::error(duracion.mensajeError,
+                                                   duracion.codigoError);
+
+    QVector<TurnoDTO> normalizados;
+    normalizados.reserve(turnos.size());
+    QSet<QString> nombres;
+
+    for (const TurnoDTO& original : turnos) {
+        TurnoDTO t = original;
+        t.nombre = t.nombre.trimmed();
+
+        QString error;
+        if (!validarTurno(t.nombre, t.inicio, t.fin, t.numSlots, error))
+            return Resultado<QVector<TurnoDTO>>::error(error);
+        if (nombres.contains(t.nombre))
+            return Resultado<QVector<TurnoDTO>>::error(
+                QStringLiteral("El turno «%1» está repetido.").arg(t.nombre));
+        nombres.insert(t.nombre);
+
+        // Orden automático por posición: los eventos con orden <= 0 se colocan
+        // después del mayor orden explícito de su posición.
+        QMap<int, int> maxOrden;
+        for (const EventoDTO& e : t.eventos)
+            if (e.orden > 0)
+                maxOrden[e.despuesDeSlot] =
+                    qMax(maxOrden.value(e.despuesDeSlot), e.orden);
+        for (EventoDTO& e : t.eventos) {
+            if (e.orden <= 0) {
+                const int siguiente = maxOrden.value(e.despuesDeSlot) + 1;
+                e.orden = siguiente;
+                maxOrden[e.despuesDeSlot] = siguiente;
+            }
+        }
+
+        TurnoDTO conEventos;
+        conEventos.nombre = t.nombre;
+        conEventos.inicio = t.inicio;
+        conEventos.fin = t.fin;
+        conEventos.numSlots = t.numSlots;
+
+        for (const EventoDTO& e : t.eventos) {
+            if (!validarEvento(conEventos, e.nombre, e.despuesDeSlot, e.duracion,
+                               e.orden, true, error))
+                return Resultado<QVector<TurnoDTO>>::error(error);
+
+            for (const EventoDTO& otro : conEventos.eventos) {
+                if (otro.despuesDeSlot == e.despuesDeSlot && otro.orden == e.orden)
+                    return Resultado<QVector<TurnoDTO>>::error(
+                        QStringLiteral("Ya existe un evento en la posición %1 del turno"
+                                       " «%2» con orden %3.")
+                            .arg(QString::number(e.despuesDeSlot), t.nombre,
+                                 QString::number(e.orden)));
+            }
+
+            conEventos.eventos.append(e);
+            if (!validarCoherenciaTemporal(conEventos, e, duracion.valor, error))
+                return Resultado<QVector<TurnoDTO>>::error(error);
+        }
+
+        t.eventos = conEventos.eventos;
+        normalizados.append(t);
+    }
+
+    const auto existentes = listarTurnos();
+    if (!existentes.ok)
+        return Resultado<QVector<TurnoDTO>>::error(existentes.mensajeError,
+                                                   existentes.codigoError);
+
+    // Un turno con cursos asignados no se puede eliminar.
+    for (const TurnoDTO& viejo : existentes.valor) {
+        if (nombres.contains(viejo.nombre))
+            continue;
+
+        QSqlQuery q(m_db);
+        q.prepare("SELECT COUNT(*) FROM Cursos WHERE turno = :turno");
+        q.bindValue(":turno", viejo.nombre);
+        if (!q.exec() || !q.next()) {
+            qCritical() << "Error al comprobar los cursos del turno:"
+                        << q.lastError().text();
+            return Resultado<QVector<TurnoDTO>>::error(
+                "No se pudo comprobar si el turno tiene cursos asignados.");
+        }
+        if (q.value(0).toInt() > 0)
+            return Resultado<QVector<TurnoDTO>>::error(
+                QStringLiteral("No se puede eliminar el turno «%1»: tiene cursos"
+                               " asignados.")
+                    .arg(viejo.nombre));
+    }
+
+    if (!m_db.transaction()) {
+        qCritical() << "No se pudo iniciar la transacción para guardar los turnos.";
+        return Resultado<QVector<TurnoDTO>>::error(
+            "Error al guardar los turnos en la base de datos.");
+    }
+
+    const auto abortar = [this](const QString& mensaje) {
+        m_db.rollback();
+        return Resultado<QVector<TurnoDTO>>::error(mensaje);
+    };
+
+    // Los eventos no tienen referencias externas: se reemplazan por completo.
+    QSqlQuery borrarEventos(m_db);
+    if (!borrarEventos.exec("DELETE FROM Eventos")) {
+        qCritical() << "Error al borrar los eventos:"
+                    << borrarEventos.lastError().text();
+        return abortar("Error al guardar los turnos en la base de datos.");
+    }
+
+    for (const TurnoDTO& viejo : existentes.valor) {
+        if (nombres.contains(viejo.nombre))
+            continue;
+
+        QSqlQuery borrar(m_db);
+        borrar.prepare("DELETE FROM Turnos WHERE nombre = :nombre");
+        borrar.bindValue(":nombre", viejo.nombre);
+        if (!borrar.exec()) {
+            qCritical() << "Error al borrar el turno:" << borrar.lastError().text();
+            return abortar("Error al guardar los turnos en la base de datos.");
+        }
+    }
+
+    for (const TurnoDTO& t : normalizados) {
+        QSqlQuery actualizar(m_db);
+        actualizar.prepare(
+            "UPDATE Turnos SET inicio = :inicio, fin = :fin, slots = :slots, "
+            "fecha_modificacion = CURRENT_TIMESTAMP WHERE nombre = :nombre");
+        actualizar.bindValue(":inicio", t.inicio.toString(FORMATO_HORA));
+        actualizar.bindValue(":fin", t.fin.toString(FORMATO_HORA));
+        actualizar.bindValue(":slots", t.numSlots);
+        actualizar.bindValue(":nombre", t.nombre);
+        if (!actualizar.exec()) {
+            qCritical() << "Error al actualizar el turno:"
+                        << actualizar.lastError().text();
+            return abortar("Error al guardar los turnos en la base de datos.");
+        }
+
+        if (actualizar.numRowsAffected() == 0) {
+            QSqlQuery insertar(m_db);
+            insertar.prepare(
+                "INSERT INTO Turnos (nombre, inicio, fin, slots) "
+                "VALUES (:nombre, :inicio, :fin, :slots)");
+            insertar.bindValue(":nombre", t.nombre);
+            insertar.bindValue(":inicio", t.inicio.toString(FORMATO_HORA));
+            insertar.bindValue(":fin", t.fin.toString(FORMATO_HORA));
+            insertar.bindValue(":slots", t.numSlots);
+            if (!insertar.exec()) {
+                qCritical() << "Error al insertar el turno:"
+                            << insertar.lastError().text();
+                return abortar("Error al guardar los turnos en la base de datos.");
+            }
+        }
+
+        for (const EventoDTO& e : t.eventos) {
+            QSqlQuery evento(m_db);
+            evento.prepare(
+                "INSERT INTO Eventos (nombre, turno, despues_de_slot, orden, duracion,"
+                " inicio, fin) VALUES (:nombre, :turno, :despues_de_slot, :orden,"
+                " :duracion, :inicio, :fin)");
+            evento.bindValue(":nombre", e.nombre);
+            evento.bindValue(":turno", t.nombre);
+            evento.bindValue(":despues_de_slot", e.despuesDeSlot);
+            evento.bindValue(":orden", e.orden);
+            evento.bindValue(":duracion", e.duracion);
+            evento.bindValue(":inicio", e.inicio.isValid()
+                                           ? QVariant(e.inicio.toString(FORMATO_HORA))
+                                           : QVariant());
+            evento.bindValue(":fin", e.fin.isValid()
+                                        ? QVariant(e.fin.toString(FORMATO_HORA))
+                                        : QVariant());
+            if (!evento.exec()) {
+                qCritical() << "Error al insertar el evento:"
+                            << evento.lastError().text();
+                return abortar("Error al guardar los turnos en la base de datos.");
+            }
+        }
+    }
+
+    if (!m_db.commit()) {
+        qCritical() << "Error al confirmar el guardado de los turnos.";
+        return abortar("Error al guardar los turnos en la base de datos.");
+    }
+
+    return listarTurnos();
 }
 
 // ─── Eventos ───────────────────────────────────────────────────────────────

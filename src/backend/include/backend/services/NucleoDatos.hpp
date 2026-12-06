@@ -170,6 +170,8 @@ public:
                                         const QTime& fin, int numSlots,
                                         bool eliminarEventosFueraDeRango = false);
     bool eliminarTurno(const QString& nombre);
+    /// Guardado conjunto y atómico de turnos y eventos (Configuración → Turnos).
+    Resultado<QVector<TurnoDTO>> guardarTurnos(const QVector<TurnoDTO>& turnos);
 
     /// Alta de un evento; `orden == 0` pide el automático (máximo + 1).
     Resultado<EventoDTO> agregarEvento(const QString& turno, const QString& nombre,

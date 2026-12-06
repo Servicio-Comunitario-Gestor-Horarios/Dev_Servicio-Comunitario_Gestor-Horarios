@@ -2,12 +2,15 @@
 
 #include <QDialog>
 #include <QTabWidget>
+#include <QVector>
 #include "../include/frontend/toggle_switch.hpp"
+#include "backend/services/ServicioTurnosEventos.hpp"
 
 class NucleoDatos;
 class QSpinBox;
 class QCheckBox;
 class QComboBox;
+class QTableWidget;
 
 class SettingsDialog : public QDialog {
     Q_OBJECT
@@ -33,11 +36,25 @@ private:
     /// Número de días seleccionados (1..6) según los checkboxes.
     int diasSeleccionados() const;
 
+    // ─── Pestaña de turnos (edición en memoria) ───────────────────────────
+    QWidget* crearTabTurnos();
+    void recargarTablaTurnos();
+    void agregarTurno();
+    void editarTurno();
+    void eliminarTurno();
+    bool turnoSeleccionado(int* fila);
+    bool guardarTurnosEnNucleo();
+    bool turnoTieneCursos(const QString& nombre) const;
+
     ToggleSwitch *m_darkModeSwitch;
     QSpinBox *m_spinDuracion = nullptr;
     QCheckBox *m_checksDias[6] = {};
     QComboBox *m_comboMaxAnios = nullptr;
     QCheckBox *m_checkAulaFija = nullptr;
+
+    QTableWidget* m_tablaTurnos = nullptr;
+    QVector<TurnoDTO> m_turnos;
+    bool m_turnosModificados = false;
 
     NucleoDatos* m_nucleo = nullptr;
     bool m_temaInicial; // Guarda el estado original

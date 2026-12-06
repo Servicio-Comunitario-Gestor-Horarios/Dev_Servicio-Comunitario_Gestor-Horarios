@@ -1,13 +1,17 @@
 #include "settings_dialog.hpp"
 
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
@@ -15,8 +19,13 @@
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QStringList>
+#include <QTableWidget>
+#include <QTableWidgetItem>
+#include <QTimeEdit>
 #include <QTimer>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 #include <backend/services/NucleoDatos.hpp>
 #include <backend/services/calculo_eventos.hpp>
@@ -26,6 +35,371 @@
 namespace {
 const char* kOrganizacion = "LiceoRobertSerra";
 const char* kAplicacion = "GestorHorarios";
+
+/// Edición de un evento del turno. No expone el orden: la pestaña de turnos lo
+/// asigna automáticamente dentro de cada posición.
+class EventoDialog : public QDialog
+{
+public:
+    EventoDialog(const EventoDTO& evento, int numSlots, QWidget* parent)
+        : QDialog(parent)
+    {
+        setWindowTitle(evento.nombre.isEmpty() ? QStringLiteral("Nuevo evento")
+                                               : QStringLiteral("Editar evento"));
+        setMinimumWidth(360);
+
+        auto* layout = new QVBoxLayout(this);
+        auto* form = new QFormLayout();
+
+        m_nombre = new QLineEdit(evento.nombre, this);
+        m_posicion = new QSpinBox(this);
+        m_posicion->setRange(1, qMax(1, numSlots));
+        m_posicion->setValue(evento.despuesDeSlot > 0 ? evento.despuesDeSlot : 1);
+
+        m_duracion = new QSpinBox(this);
+        m_duracion->setRange(1, 180);
+        m_duracion->setSuffix(QStringLiteral(" min"));
+        m_duracion->setValue(evento.duracion > 0 ? evento.duracion : 10);
+
+        m_usarHoras = new QCheckBox(QStringLiteral("Indicar horas exactas"), this);
+        auto* filaHoras = new QWidget(this);
+        auto* layHoras = new QHBoxLayout(filaHoras);
+        layHoras->setContentsMargins(0, 0, 0, 0);
+        m_inicio = new QTimeEdit(evento.inicio.isValid() ? evento.inicio : QTime(8, 0),
+                                 this);
+        m_fin = new QTimeEdit(evento.fin.isValid() ? evento.fin : QTime(8, 10), this);
+        m_inicio->setDisplayFormat(QStringLiteral("HH:mm"));
+        m_fin->setDisplayFormat(QStringLiteral("HH:mm"));
+        layHoras->addWidget(m_inicio);
+        layHoras->addWidget(new QLabel(QStringLiteral("a"), this));
+        layHoras->addWidget(m_fin);
+
+        const bool tieneHoras = evento.inicio.isValid() && evento.fin.isValid();
+        m_usarHoras->setChecked(tieneHoras);
+        m_inicio->setEnabled(tieneHoras);
+        m_fin->setEnabled(tieneHoras);
+        connect(m_usarHoras, &QCheckBox::toggled, this, [this](bool activo) {
+            m_inicio->setEnabled(activo);
+            m_fin->setEnabled(activo);
+        });
+
+        form->addRow(QStringLiteral("Nombre"), m_nombre);
+        form->addRow(QStringLiteral("Después de la franja"), m_posicion);
+        form->addRow(QStringLiteral("Duración"), m_duracion);
+        form->addRow(QString(), m_usarHoras);
+        form->addRow(QStringLiteral("Horas"), filaHoras);
+        layout->addLayout(form);
+
+        auto* botones = new QDialogButtonBox(QDialogButtonBox::Ok
+                                                 | QDialogButtonBox::Cancel,
+                                             this);
+        connect(botones, &QDialogButtonBox::accepted, this, [this]() {
+            if (m_nombre->text().trimmed().isEmpty()) {
+                QMessageBox::warning(this, QStringLiteral("Evento"),
+                                     QStringLiteral("El nombre no puede estar vacío."));
+                return;
+            }
+            if (m_usarHoras->isChecked()) {
+                if (m_fin->time() <= m_inicio->time()) {
+                    QMessageBox::warning(
+                        this, QStringLiteral("Evento"),
+                        QStringLiteral("La hora de fin debe ser posterior a la de inicio."));
+                    return;
+                }
+                const int minutos = m_inicio->time().secsTo(m_fin->time()) / 60;
+                if (minutos != m_duracion->value()) {
+                    QMessageBox::warning(
+                        this, QStringLiteral("Evento"),
+                        QStringLiteral("La duración no coincide con la diferencia entre "
+                                       "las horas (%1 min).")
+                            .arg(minutos));
+                    return;
+                }
+            }
+            QDialog::accept();
+        });
+        connect(botones, &QDialogButtonBox::rejected, this, &QDialog::reject);
+        layout->addWidget(botones);
+    }
+
+    EventoDTO evento() const
+    {
+        EventoDTO e;
+        e.nombre = m_nombre->text().trimmed();
+        e.despuesDeSlot = m_posicion->value();
+        e.duracion = m_duracion->value();
+        if (m_usarHoras->isChecked()) {
+            e.inicio = m_inicio->time();
+            e.fin = m_fin->time();
+        }
+        return e;
+    }
+
+private:
+    QLineEdit* m_nombre = nullptr;
+    QSpinBox* m_posicion = nullptr;
+    QSpinBox* m_duracion = nullptr;
+    QCheckBox* m_usarHoras = nullptr;
+    QTimeEdit* m_inicio = nullptr;
+    QTimeEdit* m_fin = nullptr;
+};
+
+/// Edición de un turno con su lista de eventos. Todo ocurre en memoria: la
+/// pestaña de Configuración solo escribe al pulsar Guardar.
+class TurnoDialog : public QDialog
+{
+public:
+    TurnoDialog(const TurnoDTO& turno, bool esNuevo,
+                const QStringList& nombresExistentes, int duracionMinutos,
+                QWidget* parent)
+        : QDialog(parent)
+        , m_turno(turno)
+        , m_esNuevo(esNuevo)
+        , m_nombresExistentes(nombresExistentes)
+        , m_duracionMinutos(duracionMinutos)
+    {
+        setWindowTitle(esNuevo ? QStringLiteral("Nuevo turno")
+                               : QStringLiteral("Editar turno"));
+        setMinimumSize(520, 460);
+
+        auto* layout = new QVBoxLayout(this);
+        auto* form = new QFormLayout();
+
+        m_nombre = new QLineEdit(turno.nombre, this);
+        m_nombre->setReadOnly(!esNuevo);
+        m_inicio = new QTimeEdit(turno.inicio.isValid() ? turno.inicio : QTime(7, 0),
+                                 this);
+        m_fin = new QTimeEdit(turno.fin.isValid() ? turno.fin : QTime(12, 0), this);
+        m_inicio->setDisplayFormat(QStringLiteral("HH:mm"));
+        m_fin->setDisplayFormat(QStringLiteral("HH:mm"));
+        m_slots = new QSpinBox(this);
+        m_slots->setRange(1, 12);
+        m_slots->setValue(turno.numSlots > 0 ? turno.numSlots : 5);
+
+        form->addRow(QStringLiteral("Nombre"), m_nombre);
+        form->addRow(QStringLiteral("Inicio"), m_inicio);
+        form->addRow(QStringLiteral("Fin"), m_fin);
+        form->addRow(QStringLiteral("Franjas"), m_slots);
+        layout->addLayout(form);
+
+        auto* ayuda = new QLabel(
+            QStringLiteral("Los eventos (receso, acto…) se repiten todos los días del "
+                           "turno. Un acto semanal no debe modelarse aquí."),
+            this);
+        ayuda->setWordWrap(true);
+        ayuda->setStyleSheet(QStringLiteral("color: #64748b; font-size: 12px;"));
+        layout->addWidget(ayuda);
+
+        m_tablaEventos = new QTableWidget(0, 5, this);
+        m_tablaEventos->setHorizontalHeaderLabels(
+            {QStringLiteral("Evento"), QStringLiteral("Después de"),
+             QStringLiteral("Orden"), QStringLiteral("Duración"),
+             QStringLiteral("Horas")});
+        m_tablaEventos->setSelectionBehavior(QAbstractItemView::SelectRows);
+        m_tablaEventos->setSelectionMode(QAbstractItemView::SingleSelection);
+        m_tablaEventos->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        m_tablaEventos->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+        m_tablaEventos->verticalHeader()->setVisible(false);
+        layout->addWidget(m_tablaEventos, 1);
+
+        auto* botonesEvento = new QHBoxLayout();
+        auto* btnAgregar = new QPushButton(QStringLiteral("Agregar evento"), this);
+        auto* btnEditar = new QPushButton(QStringLiteral("Editar evento"), this);
+        auto* btnEliminar = new QPushButton(QStringLiteral("Eliminar evento"), this);
+        botonesEvento->addWidget(btnAgregar);
+        botonesEvento->addWidget(btnEditar);
+        botonesEvento->addWidget(btnEliminar);
+        botonesEvento->addStretch();
+        layout->addLayout(botonesEvento);
+
+        connect(btnAgregar, &QPushButton::clicked, this, &TurnoDialog::agregarEvento);
+        connect(btnEditar, &QPushButton::clicked, this, &TurnoDialog::editarEvento);
+        connect(btnEliminar, &QPushButton::clicked, this, &TurnoDialog::eliminarEvento);
+        connect(m_tablaEventos, &QTableWidget::cellDoubleClicked, this,
+                [this](int, int) { editarEvento(); });
+
+        auto* botones = new QDialogButtonBox(QDialogButtonBox::Ok
+                                                 | QDialogButtonBox::Cancel,
+                                             this);
+        connect(botones, &QDialogButtonBox::accepted, this, [this]() {
+            if (!validar())
+                return;
+            QDialog::accept();
+        });
+        connect(botones, &QDialogButtonBox::rejected, this, &QDialog::reject);
+        layout->addWidget(botones);
+
+        m_eventos = turno.eventos;
+        recargarEventos();
+    }
+
+    TurnoDTO turno() const { return m_turno; }
+
+private:
+    int siguienteOrden(int posicion) const
+    {
+        int maximo = 0;
+        for (const EventoDTO& e : m_eventos)
+            if (e.despuesDeSlot == posicion)
+                maximo = qMax(maximo, e.orden);
+        return maximo + 1;
+    }
+
+    void recargarEventos()
+    {
+        std::sort(m_eventos.begin(), m_eventos.end(),
+                  [](const EventoDTO& a, const EventoDTO& b) {
+                      if (a.despuesDeSlot != b.despuesDeSlot)
+                          return a.despuesDeSlot < b.despuesDeSlot;
+                      return a.orden < b.orden;
+                  });
+        m_tablaEventos->setRowCount(m_eventos.size());
+        for (int r = 0; r < m_eventos.size(); ++r) {
+            const EventoDTO& e = m_eventos[r];
+            auto* nombre = new QTableWidgetItem(e.nombre);
+            auto* posicion = new QTableWidgetItem(QString::number(e.despuesDeSlot));
+            auto* orden = new QTableWidgetItem(QString::number(e.orden));
+            auto* duracion = new QTableWidgetItem(
+                QStringLiteral("%1 min").arg(e.duracion));
+            auto* horas = new QTableWidgetItem(
+                e.inicio.isValid() && e.fin.isValid()
+                    ? QStringLiteral("%1–%2")
+                          .arg(e.inicio.toString(QStringLiteral("HH:mm")),
+                               e.fin.toString(QStringLiteral("HH:mm")))
+                    : QStringLiteral("—"));
+            for (QTableWidgetItem* item : {nombre, posicion, orden, duracion, horas})
+                item->setTextAlignment(Qt::AlignCenter);
+            m_tablaEventos->setItem(r, 0, nombre);
+            m_tablaEventos->setItem(r, 1, posicion);
+            m_tablaEventos->setItem(r, 2, orden);
+            m_tablaEventos->setItem(r, 3, duracion);
+            m_tablaEventos->setItem(r, 4, horas);
+        }
+    }
+
+    void agregarEvento()
+    {
+        EventoDialog dialogo(EventoDTO{}, m_slots->value(), this);
+        if (dialogo.exec() != QDialog::Accepted)
+            return;
+
+        EventoDTO e = dialogo.evento();
+        e.orden = siguienteOrden(e.despuesDeSlot);
+        m_eventos.append(e);
+        recargarEventos();
+    }
+
+    void editarEvento()
+    {
+        const int fila = m_tablaEventos->currentRow();
+        if (fila < 0 || fila >= m_eventos.size())
+            return;
+
+        EventoDialog dialogo(m_eventos[fila], m_slots->value(), this);
+        if (dialogo.exec() != QDialog::Accepted)
+            return;
+
+        EventoDTO e = dialogo.evento();
+        const EventoDTO anterior = m_eventos[fila];
+        m_eventos.removeAt(fila);
+        // Si cambió de posición, se coloca al final de su nueva posición.
+        if (e.despuesDeSlot != anterior.despuesDeSlot)
+            e.orden = siguienteOrden(e.despuesDeSlot);
+        else
+            e.orden = anterior.orden;
+        m_eventos.append(e);
+        recargarEventos();
+    }
+
+    void eliminarEvento()
+    {
+        const int fila = m_tablaEventos->currentRow();
+        if (fila < 0 || fila >= m_eventos.size())
+            return;
+        m_eventos.removeAt(fila);
+        recargarEventos();
+    }
+
+    bool validar()
+    {
+        const QString nombre = m_nombre->text().trimmed();
+        if (nombre.isEmpty()) {
+            QMessageBox::warning(this, QStringLiteral("Turno"),
+                                 QStringLiteral("El nombre no puede estar vacío."));
+            return false;
+        }
+        if (m_esNuevo && m_nombresExistentes.contains(nombre)) {
+            QMessageBox::warning(this, QStringLiteral("Turno"),
+                                 QStringLiteral("Ya existe un turno con ese nombre."));
+            return false;
+        }
+        if (m_inicio->time() >= m_fin->time()) {
+            QMessageBox::warning(
+                this, QStringLiteral("Turno"),
+                QStringLiteral("La hora de inicio debe ser anterior a la de fin."));
+            return false;
+        }
+
+        TurnoDTO t;
+        t.nombre = nombre;
+        t.inicio = m_inicio->time();
+        t.fin = m_fin->time();
+        t.numSlots = m_slots->value();
+        t.eventos = m_eventos;
+
+        for (const EventoDTO& e : t.eventos) {
+            if (e.despuesDeSlot < 1 || e.despuesDeSlot > t.numSlots) {
+                QMessageBox::warning(
+                    this, QStringLiteral("Evento"),
+                    QStringLiteral("El evento «%1» está en la posición %2, fuera del "
+                                   "rango 1–%3.")
+                        .arg(e.nombre)
+                        .arg(e.despuesDeSlot)
+                        .arg(t.numSlots));
+                return false;
+            }
+        }
+
+        const QString errorEncaje = errorDeEncaje(t, m_duracionMinutos);
+        if (!errorEncaje.isEmpty()) {
+            QMessageBox::warning(this, QStringLiteral("Turno incompatible"), errorEncaje);
+            return false;
+        }
+        for (const EventoDTO& e : t.eventos) {
+            if (e.inicio.isValid() && e.fin.isValid()
+                && !eventoDentroDeVentana(e, t, e.despuesDeSlot, m_duracionMinutos)) {
+                QMessageBox::warning(
+                    this, QStringLiteral("Evento fuera de ventana"),
+                    QStringLiteral("El evento «%1» no cabe en la ventana de su posición.")
+                        .arg(e.nombre));
+                return false;
+            }
+        }
+        if (haySolapeCronologico(t.eventos)) {
+            QMessageBox::warning(
+                this, QStringLiteral("Eventos solapados"),
+                QStringLiteral("Los eventos se solapan o van en orden cronológico "
+                               "invertido."));
+            return false;
+        }
+
+        m_turno = t;
+        return true;
+    }
+
+    TurnoDTO m_turno;
+    bool m_esNuevo = true;
+    QStringList m_nombresExistentes;
+    int m_duracionMinutos = 35;
+
+    QLineEdit* m_nombre = nullptr;
+    QTimeEdit* m_inicio = nullptr;
+    QTimeEdit* m_fin = nullptr;
+    QSpinBox* m_slots = nullptr;
+    QTableWidget* m_tablaEventos = nullptr;
+    QVector<EventoDTO> m_eventos;
+};
+
 } // namespace
 
 SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
@@ -166,6 +540,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
 
     tabWidget->addTab(generalTab, "Preferencias Generales");
     tabWidget->addTab(avanzadoTab, "Avanzado");
+    tabWidget->addTab(crearTabTurnos(), "Turnos");
     mainLayout->addWidget(tabWidget);
 
     QHBoxLayout *buttonsLayout = new QHBoxLayout();
@@ -182,6 +557,8 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
     connect(btnGuardar, &QPushButton::clicked, this, [this]() {
         QSettings settings(kOrganizacion, kAplicacion);
         if (!guardarConfiguracionAvanzada())
+            return;
+        if (!guardarTurnosEnNucleo())
             return;
         settings.setValue("darkMode", m_darkModeSwitch->isChecked());
         PreferenciasGeneracion::guardarDias(diasSeleccionados());
@@ -220,6 +597,12 @@ void SettingsDialog::setNucleoDatos(NucleoDatos* nucleo) {
         return;
     if (const auto config = m_nucleo->configuracionHoraria(); config.ok)
         m_spinDuracion->setValue(qBound(30, config.valor.duracionMinutos, 90));
+
+    if (const auto turnos = m_nucleo->listarTurnos(); turnos.ok) {
+        m_turnos = turnos.valor;
+        m_turnosModificados = false;
+        recargarTablaTurnos();
+    }
 }
 
 bool SettingsDialog::guardarConfiguracionAvanzada() {
@@ -259,6 +642,192 @@ bool SettingsDialog::guardarConfiguracionAvanzada() {
                              guardado.mensajeError);
         return false;
     }
+    return true;
+}
+
+QWidget* SettingsDialog::crearTabTurnos()
+{
+    auto* tab = new QWidget();
+    auto* layout = new QVBoxLayout(tab);
+    layout->setContentsMargins(10, 20, 10, 10);
+    layout->setSpacing(12);
+
+    auto* ayuda = new QLabel(
+        QStringLiteral("Los turnos y sus eventos se editan aquí. Los cambios se "
+                       "guardan al pulsar «Guardar Configuración»; «Descartar» los "
+                       "revierte. Los eventos se repiten todos los días del turno."),
+        tab);
+    ayuda->setWordWrap(true);
+    ayuda->setStyleSheet(QStringLiteral("color: #64748b; font-size: 12px;"));
+    layout->addWidget(ayuda);
+
+    m_tablaTurnos = new QTableWidget(0, 5, tab);
+    m_tablaTurnos->setHorizontalHeaderLabels(
+        {QStringLiteral("Turno"), QStringLiteral("Inicio"), QStringLiteral("Fin"),
+         QStringLiteral("Franjas"), QStringLiteral("Eventos")});
+    m_tablaTurnos->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_tablaTurnos->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_tablaTurnos->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_tablaTurnos->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_tablaTurnos->verticalHeader()->setVisible(false);
+    layout->addWidget(m_tablaTurnos, 1);
+
+    auto* botones = new QHBoxLayout();
+    auto* btnAgregar = new QPushButton(QStringLiteral("Agregar turno"), tab);
+    auto* btnEditar = new QPushButton(QStringLiteral("Editar turno"), tab);
+    auto* btnEliminar = new QPushButton(QStringLiteral("Eliminar turno"), tab);
+    botones->addWidget(btnAgregar);
+    botones->addWidget(btnEditar);
+    botones->addWidget(btnEliminar);
+    botones->addStretch();
+    layout->addLayout(botones);
+
+    connect(btnAgregar, &QPushButton::clicked, this, &SettingsDialog::agregarTurno);
+    connect(btnEditar, &QPushButton::clicked, this, &SettingsDialog::editarTurno);
+    connect(btnEliminar, &QPushButton::clicked, this, &SettingsDialog::eliminarTurno);
+    connect(m_tablaTurnos, &QTableWidget::cellDoubleClicked, this,
+            [this](int, int) { editarTurno(); });
+
+    return tab;
+}
+
+void SettingsDialog::recargarTablaTurnos()
+{
+    if (!m_tablaTurnos)
+        return;
+
+    m_tablaTurnos->setRowCount(m_turnos.size());
+    for (int fila = 0; fila < m_turnos.size(); ++fila) {
+        const TurnoDTO& turno = m_turnos[fila];
+        const auto crear = [](const QString& texto) {
+            auto* item = new QTableWidgetItem(texto);
+            item->setTextAlignment(Qt::AlignCenter);
+            return item;
+        };
+
+        m_tablaTurnos->setItem(fila, 0, crear(turno.nombre));
+        m_tablaTurnos->setItem(
+            fila, 1, crear(turno.inicio.toString(QStringLiteral("HH:mm"))));
+        m_tablaTurnos->setItem(
+            fila, 2, crear(turno.fin.toString(QStringLiteral("HH:mm"))));
+        m_tablaTurnos->setItem(fila, 3, crear(QString::number(turno.numSlots)));
+
+        QStringList eventos;
+        for (const EventoDTO& evento : turno.eventos)
+            eventos << evento.nombre;
+        m_tablaTurnos->setItem(
+            fila, 4, crear(eventos.isEmpty() ? QStringLiteral("—")
+                                             : eventos.join(QStringLiteral(", "))));
+    }
+}
+
+bool SettingsDialog::turnoSeleccionado(int* fila)
+{
+    if (!m_tablaTurnos)
+        return false;
+    const int actual = m_tablaTurnos->currentRow();
+    if (actual < 0 || actual >= m_turnos.size()) {
+        QMessageBox::information(this, QStringLiteral("Turnos"),
+                                 QStringLiteral("Selecciona un turno de la tabla."));
+        return false;
+    }
+    *fila = actual;
+    return true;
+}
+
+void SettingsDialog::agregarTurno()
+{
+    TurnoDTO nuevo;
+    nuevo.inicio = QTime(7, 0);
+    nuevo.fin = QTime(12, 0);
+    nuevo.numSlots = 5;
+
+    QStringList nombres;
+    for (const TurnoDTO& turno : m_turnos)
+        nombres << turno.nombre;
+
+    TurnoDialog dialogo(nuevo, true, nombres, m_spinDuracion->value(), this);
+    if (dialogo.exec() != QDialog::Accepted)
+        return;
+
+    m_turnos.append(dialogo.turno());
+    m_turnosModificados = true;
+    recargarTablaTurnos();
+    m_tablaTurnos->selectRow(m_turnos.size() - 1);
+}
+
+void SettingsDialog::editarTurno()
+{
+    int fila = -1;
+    if (!turnoSeleccionado(&fila))
+        return;
+
+    TurnoDialog dialogo(m_turnos[fila], false, {}, m_spinDuracion->value(), this);
+    if (dialogo.exec() != QDialog::Accepted)
+        return;
+
+    m_turnos[fila] = dialogo.turno();
+    m_turnosModificados = true;
+    recargarTablaTurnos();
+    m_tablaTurnos->selectRow(fila);
+}
+
+void SettingsDialog::eliminarTurno()
+{
+    int fila = -1;
+    if (!turnoSeleccionado(&fila))
+        return;
+
+    const QString nombre = m_turnos[fila].nombre;
+    if (turnoTieneCursos(nombre)) {
+        QMessageBox::warning(
+            this, QStringLiteral("Turno con cursos"),
+            QStringLiteral("No se puede eliminar el turno «%1»: tiene cursos "
+                           "asignados.")
+                .arg(nombre));
+        return;
+    }
+
+    if (QMessageBox::question(
+            this, QStringLiteral("Eliminar turno"),
+            QStringLiteral("¿Eliminar el turno «%1» y todos sus eventos?").arg(nombre),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+        != QMessageBox::Yes)
+        return;
+
+    m_turnos.removeAt(fila);
+    m_turnosModificados = true;
+    recargarTablaTurnos();
+}
+
+bool SettingsDialog::turnoTieneCursos(const QString& nombre) const
+{
+    if (!m_nucleo)
+        return false;
+    const auto cursos = m_nucleo->listarCursos();
+    if (!cursos.ok)
+        return false;
+    for (const CursoDTO& curso : cursos.valor)
+        if (curso.turno == nombre)
+            return true;
+    return false;
+}
+
+bool SettingsDialog::guardarTurnosEnNucleo()
+{
+    if (!m_nucleo || !m_turnosModificados)
+        return true;
+
+    const auto resultado = m_nucleo->guardarTurnos(m_turnos);
+    if (!resultado.ok) {
+        QMessageBox::warning(this, QStringLiteral("No se pudieron guardar los turnos"),
+                             resultado.mensajeError);
+        return false;
+    }
+
+    m_turnos = resultado.valor;
+    m_turnosModificados = false;
+    recargarTablaTurnos();
     return true;
 }
 
