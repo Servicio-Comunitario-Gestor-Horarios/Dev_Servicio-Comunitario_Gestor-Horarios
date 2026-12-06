@@ -553,6 +553,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
     connect(btnDescartar, &QPushButton::clicked, this, &SettingsDialog::cancelarCambios);
 
     QPushButton *btnGuardar = new QPushButton("Guardar Configuración", this);
+    btnGuardar->setObjectName(QStringLiteral("SettingsSaveButton"));
     btnGuardar->setStyleSheet("padding: 8px 16px; border: none; border-radius: 4px; background: #243c8a; color: white; font-weight: bold;");
     btnGuardar->setCursor(Qt::PointingHandCursor);
     connect(btnGuardar, &QPushButton::clicked, this, [this]() {

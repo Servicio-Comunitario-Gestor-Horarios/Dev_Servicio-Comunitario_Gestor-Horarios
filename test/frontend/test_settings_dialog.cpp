@@ -1,4 +1,5 @@
 #include <QCheckBox>
+#include <QPushButton>
 #include <QSettings>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -69,6 +70,26 @@ private slots:
         QCOMPARE(tabla->item(0, 0)->text(), QStringLiteral("Mañana"));
         QCOMPARE(tabla->item(1, 0)->text(), QStringLiteral("Tarde"));
         QCOMPARE(tabla->item(0, 3)->text(), QStringLiteral("5"));
+    }
+
+    void guardar_desdeLaVentana_persisteLaDuracion()
+    {
+        QVERIFY(m_nucleo->crearTurno(QStringLiteral("Mañana"), QTime(7, 0),
+                                     QTime(12, 0), 5)
+                    .ok);
+
+        SettingsDialog dialogo;
+        dialogo.setNucleoDatos(m_nucleo.get());
+
+        auto* boton = dialogo.findChild<QPushButton*>(
+            QStringLiteral("SettingsSaveButton"));
+        QVERIFY(boton);
+        boton->click();
+
+        QCOMPARE(dialogo.result(), int(QDialog::Accepted));
+        const auto configuracion = m_nucleo->configuracionHoraria();
+        QVERIFY(configuracion.ok);
+        QCOMPARE(configuracion.valor.duracionMinutos, 35);
     }
 
     void dias_mantienenElTramoContiguoDesdeLunes()
