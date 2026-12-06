@@ -28,7 +28,7 @@ VariablesSolver crearVariables(CpModelBuilder& model, const SolverConfig& config
                 const ProfesorSolverConfig& prof = config.profesores[p];
 
                 // Poda de elegibilidad: opta por la materia (titular/suplente), plan (D7) y año (D13).
-                if (!docenteOptaPorMateria(prof, m)) continue;
+                if (!docenteOptaPorMateria(prof, curso.plan, m)) continue;
                 if (!prof.plan.isEmpty()  && curso.plan != prof.plan) continue;
                 if (!prof.anios.isEmpty() && !prof.anios.contains(curso.anio)) continue;
 

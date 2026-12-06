@@ -19,6 +19,7 @@ namespace
         QStringLiteral("ConfiguracionHoraria"),
         QStringLiteral("Aulas"),        QStringLiteral("Profesores"),
         QStringLiteral("Materias"),     QStringLiteral("Profesor_Materia"),
+        QStringLiteral("Profesor_Materia_Suplente"),
         QStringLiteral("Disponibilidad_Profesor"), QStringLiteral("PlanEstudio"),
         QStringLiteral("PlanEstudio_Materia"),     QStringLiteral("Turnos"),
         QStringLiteral("TiposAula"),    QStringLiteral("Eventos"),
@@ -62,6 +63,12 @@ namespace
         QStringLiteral("id_tipo_aula")
     };
 
+    /// Columnas que debe tener la asignación docente-materia (con ámbito de plan).
+    const QStringList COLUMNAS_PROFESOR_MATERIA = {
+        QStringLiteral("id_Profesor"), QStringLiteral("id_Materia"),
+        QStringLiteral("codigo_PlanEstudio")
+    };
+
     /// Columnas que debe tener la tabla `Eventos` (identidad y orden propios).
     const QStringList COLUMNAS_EVENTOS = {
         QStringLiteral("id"), QStringLiteral("nombre"), QStringLiteral("turno"),
@@ -98,6 +105,8 @@ namespace
         { "Cursos", &COLUMNAS_CURSOS },
         { "Aulas", &COLUMNAS_AULAS },
         { "Materias", &COLUMNAS_MATERIAS },
+        { "Profesor_Materia", &COLUMNAS_PROFESOR_MATERIA },
+        { "Profesor_Materia_Suplente", &COLUMNAS_PROFESOR_MATERIA },
         { "Eventos", &COLUMNAS_EVENTOS },
         { "TiposAula", &COLUMNAS_TIPOS },
     };
@@ -140,7 +149,8 @@ namespace
 
 VersionEsquema::EstadoApertura VersionEsquema::decidirApertura(bool existe,
                                                                int versionArchivo,
-                                                               int versionEsperada)
+                                                               int versionEsperada,
+                                                               int versionMigrable)
 {
     if (!existe)
         return EstadoApertura::Crear;
@@ -148,7 +158,10 @@ VersionEsquema::EstadoApertura VersionEsquema::decidirApertura(bool existe,
     if (versionArchivo == versionEsperada)
         return EstadoApertura::Abrir;
 
-    // Ausente (<=0), anterior o posterior: todas se tratan como esquema no esperado.
+    if (versionArchivo == versionMigrable)
+        return EstadoApertura::Migrar;
+
+    // Ausente (<=0), anterior no migrable o posterior: esquema no esperado.
     return EstadoApertura::FalloEsquema;
 }
 
@@ -214,6 +227,65 @@ bool VersionEsquema::crearEsquema(QSqlDatabase& db)
     {
         db.rollback();
         qCritical() << "No se pudo confirmar la creacion del esquema:" << db.lastError().text();
+        return false;
+    }
+
+    return true;
+}
+
+bool VersionEsquema::migrarEsquema(QSqlDatabase& db, int versionOrigen)
+{
+    if (!db.isOpen())
+    {
+        qCritical() << "No se puede migrar el esquema: la base de datos no está abierta.";
+        return false;
+    }
+
+    if (versionOrigen != VERSION_ESQUEMA_MIGRABLE)
+    {
+        qCritical() << "No hay migración desde la versión de esquema" << versionOrigen;
+        return false;
+    }
+
+    if (!db.transaction())
+    {
+        qCritical() << "No se pudo iniciar la transacción de migración:"
+                    << db.lastError().text();
+        return false;
+    }
+
+    const bool migrado = Migracion::migrarV8aV9(db);
+    bool sinViolacionesFk = false;
+    if (migrado)
+    {
+        QSqlQuery check(db);
+        if (!check.exec(QStringLiteral("PRAGMA foreign_key_check")) || check.next())
+        {
+            qCritical() << "La migración v8→v9 dejó violaciones de clave foránea:"
+                        << check.lastError().text();
+        }
+        else
+        {
+            sinViolacionesFk = true;
+        }
+    }
+
+    const bool ok = migrado && sinViolacionesFk
+                 && esquemaEsperado(db)
+                 && fijarVersionEsquema(db, VERSION_ESQUEMA_ACTUAL);
+
+    if (!ok)
+    {
+        db.rollback();
+        qCritical() << "La migración v8→v9 falló y se revirtió: la base conserva su versión "
+                       "y sus datos originales.";
+        return false;
+    }
+
+    if (!db.commit())
+    {
+        db.rollback();
+        qCritical() << "No se pudo confirmar la migración v8→v9:" << db.lastError().text();
         return false;
     }
 

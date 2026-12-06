@@ -139,8 +139,8 @@ bool NucleoDatos::limpiarMaterias(const QString& idProfesor) {
 bool NucleoDatos::guardarFichaDocente(const QString& idProfesor,
                                       const QVector<FranjaHoraria>& disponibilidad,
                                       const QVector<PreferenciaDTO>& preferencias,
-                                      const QVector<int>& materiasTitulares,
-                                      const QVector<int>& materiasSuplentes,
+                                      const QVector<MateriaAsignadaDTO>& materiasTitulares,
+                                      const QVector<MateriaAsignadaDTO>& materiasSuplentes,
                                       QString* error) {
     const QString id = idProfesor.trimmed();
     auto fallar = [error](const QString& mensaje) {
@@ -156,13 +156,17 @@ bool NucleoDatos::guardarFichaDocente(const QString& idProfesor,
     if (!existente.ok)
         return fallar(existente.mensajeError);
 
-    QSet<int> titularesSet;
-    for (int idMateria : materiasTitulares)
-        titularesSet.insert(idMateria);
-    for (int idMateria : materiasSuplentes) {
-        if (titularesSet.contains(idMateria))
+    const auto claveAsignacion = [](const MateriaAsignadaDTO& materia) {
+        return QStringLiteral("%1|%2").arg(materia.id).arg(materia.plan);
+    };
+
+    QSet<QString> titularesSet;
+    for (const MateriaAsignadaDTO& materia : materiasTitulares)
+        titularesSet.insert(claveAsignacion(materia));
+    for (const MateriaAsignadaDTO& materia : materiasSuplentes) {
+        if (titularesSet.contains(claveAsignacion(materia)))
             return fallar(QStringLiteral(
-                "Una materia no puede ser titular y suplente a la vez."));
+                "Una materia no puede ser titular y suplente a la vez en el mismo plan."));
     }
 
     if (!m_db.transaction())

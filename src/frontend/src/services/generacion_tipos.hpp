@@ -23,6 +23,12 @@ struct ParametrosCurso {
     int numEstudiantes = 0;   ///< Número de estudiantes del curso.
 };
 
+/// Materia seleccionada con su ámbito de plan (vacío = cualquier plan).
+struct MateriaSeleccion {
+    QString nombre;
+    QString plan;
+};
+
 /// Parámetros por docente que el usuario configura en la vista de generación.
 struct ParametrosDocente {
     int horasRequeridas = 0;      ///< Horas semanales requeridas (> 0).
@@ -30,7 +36,7 @@ struct ParametrosDocente {
     QString turno;                ///< Turno preferido ("" = indiferente).
     QString plan;                 ///< Plan preferido ("" = indiferente).
     QVector<int> anios;           ///< Años en que puede dictar (vacío = cualquiera).
-    QStringList materiasSuplentes;///< Nombres de materias suplentes (opcional).
+    QVector<MateriaSeleccion> materiasSuplentes; ///< Suplencias (opcional).
 };
 
 /**

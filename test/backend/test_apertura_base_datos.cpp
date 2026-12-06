@@ -144,17 +144,64 @@ private slots:
         QVERIFY(!resultado.detalle.isEmpty());
     }
 
-    void abrir_versionAnterior_fallaEsquema()
+    void abrir_versionMigrable_migraYFijaLaVersionActual()
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString ruta = dir.filePath("anterior.db");
-        crearBaseConEsquema(ruta, VersionEsquema::VERSION_ESQUEMA_ACTUAL - 1);
+        const QString ruta = dir.filePath("migrable.db");
+        crearBaseConEsquema(ruta, VersionEsquema::VERSION_ESQUEMA_MIGRABLE);
 
         const Resultado resultado = AperturaBaseDatos::abrir(ruta);
 
+        QCOMPARE(resultado.estado, Estado::OkMigrada);
+        QVERIFY(resultado.ok());
+        QVERIFY(!resultado.rutaRespaldo.isEmpty());
+        QVERIFY(QFile::exists(resultado.rutaRespaldo));
+        QCOMPARE(leerVersion(ruta), VersionEsquema::VERSION_ESQUEMA_ACTUAL);
+    }
+
+    void abrir_migrable_sinRespaldo_fallaSinTocarLaBase()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString ruta = dir.filePath("sin_respaldo.db");
+        crearBaseConEsquema(ruta, VersionEsquema::VERSION_ESQUEMA_MIGRABLE);
+
+        Opciones opciones;
+        opciones.respaldar = [](QSqlDatabase&, const QString&, QString* error) {
+            if (error)
+                *error = QStringLiteral("sin espacio para el respaldo");
+            return false;
+        };
+
+        const Resultado resultado = AperturaBaseDatos::abrir(ruta, opciones);
+
+        QCOMPARE(resultado.estado, Estado::FalloRespaldo);
+        QVERIFY(!resultado.ok());
+        QVERIFY(resultado.detalle.contains(QStringLiteral("sin espacio para el respaldo")));
+        QCOMPARE(leerVersion(ruta), VersionEsquema::VERSION_ESQUEMA_MIGRABLE);
+    }
+
+    void abrir_migrable_conMigracionFallida_conservaLaVersion()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString ruta = dir.filePath("migracion_fallida.db");
+        crearBaseConEsquema(ruta, VersionEsquema::VERSION_ESQUEMA_MIGRABLE);
+
+        Opciones opciones;
+        opciones.respaldar = [](QSqlDatabase&, const QString&, QString*) {
+            return true;
+        };
+        opciones.migrar = [](QSqlDatabase&, int) {
+            return false;
+        };
+
+        const Resultado resultado = AperturaBaseDatos::abrir(ruta, opciones);
+
         QCOMPARE(resultado.estado, Estado::FalloEsquema);
         QVERIFY(!resultado.ok());
+        QCOMPARE(leerVersion(ruta), VersionEsquema::VERSION_ESQUEMA_MIGRABLE);
     }
 
     void abrir_baseV4_fallaEsquemaSinMigrarNiBorrar()
@@ -229,18 +276,18 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString ruta = dir.filePath("anterior.db");
-        crearBaseConEsquema(ruta, VersionEsquema::VERSION_ESQUEMA_ACTUAL - 1);
+        crearBaseConEsquema(ruta, VersionEsquema::VERSION_ESQUEMA_MIGRABLE - 1);
 
         const Resultado resultado = AperturaBaseDatos::abrir(ruta);
 
         QCOMPARE(resultado.estado, Estado::FalloEsquema);
-        // El detalle nombra la versión del archivo y la que espera la app (RNF-1).
-        QVERIFY(resultado.detalle.contains(QString::number(VersionEsquema::VERSION_ESQUEMA_ACTUAL - 1)));
-        QVERIFY(resultado.detalle.contains(QString::number(VersionEsquema::VERSION_ESQUEMA_ACTUAL)));
-        // La causa versión ofrece crear una base nueva y advierte del respaldo inútil.
-        QVERIFY(resultado.detalle.contains(QStringLiteral("cree una base nueva")));
+        // El detalle nombra la versión del archivo, la esperada y la migrable (RNF-1).
         QVERIFY(resultado.detalle.contains(
-            QStringLiteral("restaurar un respaldo de la versión anterior volverá a fallar")));
+            QString::number(VersionEsquema::VERSION_ESQUEMA_MIGRABLE - 1)));
+        QVERIFY(resultado.detalle.contains(QString::number(VersionEsquema::VERSION_ESQUEMA_ACTUAL)));
+        QVERIFY(resultado.detalle.contains(QString::number(VersionEsquema::VERSION_ESQUEMA_MIGRABLE)));
+        // La causa versión ofrece crear una base nueva.
+        QVERIFY(resultado.detalle.contains(QStringLiteral("cree una base nueva")));
     }
 
     void abrir_catalogoViejoConMarcaActual_detallaElMotivo()

@@ -18,6 +18,12 @@ namespace Respaldo
     /// `<rutaDb>.respaldo-YYYYMMDD-hhmmss`.
     QString construirNombreRespaldo(const QString& rutaDb, const QDateTime& ahora);
 
+    /// Ruta de respaldo libre para `rutaDb` en `ahora`.
+    ///
+    /// Usa `construirNombreRespaldo` y añade `-2`, `-3`… si el archivo ya existe.
+    /// Devuelve una cadena vacía si no encuentra un nombre libre (raro).
+    QString rutaRespaldoLibre(const QString& rutaDb, const QDateTime& ahora);
+
     /// Crea un respaldo de la base abierta en `db` usando `VACUUM INTO`.
     ///
     /// Retorna false si el respaldo no es posible (base ilegible, sin permisos,

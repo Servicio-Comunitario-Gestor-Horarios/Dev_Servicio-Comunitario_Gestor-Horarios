@@ -433,7 +433,8 @@ void Solver::construirObjetivo(const SolverConfig& config) {
     // S2: coste fijo por asignar a un SUPLENTE
     for (auto it = vars.asignacionDocente.constBegin(); it != vars.asignacionDocente.constEnd(); ++it) {
         const auto [p, c, m] = it.key();
-        const bool titular = config.profesores[p].materias_asignadas.contains(m);
+        const bool titular = docenteEsTitular(config.profesores[p],
+                                              config.cursos[c].plan, m);
         if (!titular) {
             objetivo = objetivo + LinearExpr::Term(it.value(), ContratoSolver::COSTE_SUPLENTE);
         }

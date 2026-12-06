@@ -103,6 +103,8 @@ qué caso y qué bloque.
 | **QA-INS-05** | La consola viene en la entrega | `gestor-horarios-consola.exe --version` | Responde con su versión. **Si no existe el archivo, repórtalo como S1**: sin consola no se pueden crear turnos |
 | **QA-INS-06** | Ayuda de la consola | `gestor-horarios-consola.exe --ayuda` | Lista los comandos (`turnos crear`, `eventos`, `docentes`, `aulas`, `materias`, `planes`, `cursos`…) |
 | **QA-INS-07** | Primer arranque limpio | Con `%APPDATA%\LiceoRobertSerra` inexistente, abre la app | Arranca sin errores y crea la base; Inicio muestra 0 docentes / 0 aulas / 0 materias |
+| **QA-INS-08** | Migración v8→v9 | Abre una base v8 con aulas, turnos, materias y asignaciones docente-materia | Crea un respaldo `.respaldo-…`, migra sin perder datos y deja las asignaciones existentes como «cualquier plan» |
+| **QA-INS-09** | Migración sin respaldo | Simula que no se puede escribir el respaldo | La app avisa y **no modifica** la base; sigue en v8 |
 | **QA-INS-08** | Instancia única | Con la app abierta, doble clic otra vez | No se abre otra ventana: enfoca la existente o avisa. En el Administrador de tareas, un solo proceso de UI |
 | **QA-INS-09** | Sin las DLL | Mueve solo el `.exe` a otra carpeta y ejecútalo | Falla por DLL ausente (esperado). Devuélvelo a su sitio |
 | **QA-INS-10** | Pantalla pequeña / escalado | Prueba al 100 %, 125 % y 150 % de escalado | Nada queda cortado ni fuera de pantalla; la ventana se adapta |
@@ -214,6 +216,9 @@ errores se confunden con fallos del motor.
 | **QA-DOC-08** | Sin materias | Deja un docente sin titulares | Aviso de que no podrá usarse en la generación; al generar no recibe clases |
 | **QA-DOC-09** | Turno/plan/año opcionales | Edita un docente y cambia Turno, Plan y Año preferencial | Se guardan como valores iniciales; no alteran sus materias |
 | **QA-DOC-10** | Búsqueda | Si la tabla tiene buscador, filtra por cédula, nombre y email | Filtra en caliente; sin coincidencias queda vacía sin error |
+| **QA-DOC-11** | Materia por plan | `Gestionar titulares`: elige `Matemática — 31059` en un docente | Se guarda y se muestra con el plan; en la generación solo es candidato en cursos del plan 31059 |
+| **QA-DOC-12** | Misma materia en dos planes | Elige `Matemática — 31059` como titular y `Matemática — 31060` como suplente | Se permite; la misma materia sin sufijo sigue valiendo para cualquier plan |
+| **QA-DOC-13** | Rejilla con acto | Abre un docente con turno que tenga Acto cívico en posición 0 | La primera fila es el acto (`07:00–07:10`) y la franja 1 empieza a las `07:10`, no a las `07:00` |
 
 ### 6.3 Aulas y Asignaturas
 

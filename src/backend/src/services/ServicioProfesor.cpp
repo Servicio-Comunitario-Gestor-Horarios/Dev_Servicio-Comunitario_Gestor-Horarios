@@ -13,6 +13,15 @@
 
 static const QString FORMATO_HORA = QStringLiteral("HH:mm");
 
+namespace
+{
+    /// `QString()` es null y se enlazaría como NULL; la columna exige cadena.
+    QString planAlmacenado(const QString& plan)
+    {
+        return plan.isNull() ? QStringLiteral("") : plan.trimmed();
+    }
+} // namespace
+
 // ─── ProfesorDTO ───────────────────────────────────────────────────────────
 
 Profesor ProfesorDTO::toProfesor() const {
@@ -34,31 +43,24 @@ Profesor ProfesorDTO::toProfesor() const {
 
 // ─── ServicioProfesor ──────────────────────────────────────────────────────
 
-ServicioProfesor::ServicioProfesor(QSqlDatabase& db) : m_db(db)
-{
-    // Tabla auxiliar opcional para las materias suplentes (#95). No forma parte
-    // de `Migracion` para no cambiar la huella del esquema versionado; se crea
-    // bajo demanda y convive con bases ya existentes.
-    asegurarTablaSuplentes();
-}
+ServicioProfesor::ServicioProfesor(QSqlDatabase& db) : m_db(db) {}
 
-bool ServicioProfesor::asegurarTablaSuplentes() const
+bool ServicioProfesor::validarPlan(const QString& plan, QString& error) const
 {
-    QSqlQuery q(m_db);
-    if (q.exec(QStringLiteral(
-            "CREATE TABLE IF NOT EXISTS Profesor_Materia_Suplente ("
-            "id_Profesor TEXT NOT NULL REFERENCES Profesores(id),"
-            "id_Materia INTEGER NOT NULL REFERENCES Materias(id),"
-            "PRIMARY KEY (id_Profesor, id_Materia)"
-            ")"))) {
+    const QString codigo = plan.trimmed();
+    if (codigo.isEmpty())
         return true;
+
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT 1 FROM PlanEstudio WHERE codigo = :codigo"));
+    q.bindValue(QStringLiteral(":codigo"), codigo);
+    if (!q.exec() || !q.next())
+    {
+        error = QStringLiteral("No existe el plan de estudio «%1».").arg(codigo);
+        return false;
     }
-    // Si el esquema mínimo aún no existe (por ejemplo, una prueba que construye
-    // el servicio sobre una base vacía), no es un error fatal: las consultas
-    // posteriores devolverán listas vacías.
-    qWarning() << "No se pudo asegurar la tabla de materias suplentes:"
-               << q.lastError().text();
-    return false;
+
+    return true;
 }
 
 bool ServicioProfesor::validarProfesor(const QString& id,
@@ -137,11 +139,11 @@ bool ServicioProfesor::cargarPreferencias(ProfesorDTO& dto) const {
 bool ServicioProfesor::cargarMaterias(ProfesorDTO& dto) const {
     QSqlQuery q(m_db);
     q.prepare(
-        "SELECT m.id AS id, m.nombre AS nombre "
+        "SELECT m.id AS id, m.nombre AS nombre, pm.codigo_PlanEstudio AS plan "
         "FROM Profesor_Materia pm "
         "JOIN Materias m ON m.id = pm.id_Materia "
         "WHERE pm.id_Profesor = :id "
-        "ORDER BY m.nombre"
+        "ORDER BY m.nombre, pm.codigo_PlanEstudio"
     );
     q.bindValue(":id", dto.id);
 
@@ -154,30 +156,32 @@ bool ServicioProfesor::cargarMaterias(ProfesorDTO& dto) const {
         MateriaAsignadaDTO m;
         m.id     = q.value("id").toInt();
         m.nombre = q.value("nombre").toString();
+        m.plan   = q.value("plan").toString();
         dto.materias.append(m);
     }
 
-    // Materias suplentes: tabla auxiliar. Si aún no existe, la lista queda vacía.
     QSqlQuery suplentes(m_db);
     suplentes.prepare(
-        "SELECT m.id AS id, m.nombre AS nombre "
+        "SELECT m.id AS id, m.nombre AS nombre, pms.codigo_PlanEstudio AS plan "
         "FROM Profesor_Materia_Suplente pms "
         "JOIN Materias m ON m.id = pms.id_Materia "
         "WHERE pms.id_Profesor = :id "
-        "ORDER BY m.nombre"
+        "ORDER BY m.nombre, pms.codigo_PlanEstudio"
     );
     suplentes.bindValue(":id", dto.id);
 
-    if (suplentes.exec()) {
-        while (suplentes.next()) {
-            MateriaAsignadaDTO m;
-            m.id     = suplentes.value("id").toInt();
-            m.nombre = suplentes.value("nombre").toString();
-            dto.materiasSuplentes.append(m);
-        }
-    } else {
-        qWarning() << "No se pudieron cargar las materias suplentes:"
-                   << suplentes.lastError().text();
+    if (!suplentes.exec()) {
+        qCritical() << "Error al cargar materias suplentes:"
+                    << suplentes.lastError().text();
+        return false;
+    }
+
+    while (suplentes.next()) {
+        MateriaAsignadaDTO m;
+        m.id     = suplentes.value("id").toInt();
+        m.nombre = suplentes.value("nombre").toString();
+        m.plan   = suplentes.value("plan").toString();
+        dto.materiasSuplentes.append(m);
     }
 
     return true;
@@ -512,16 +516,25 @@ bool ServicioProfesor::reemplazarDisponibilidad(const QString& idProfesor,
 
 // ─── Materias (N:M) ────────────────────────────────────────────────────────
 
-bool ServicioProfesor::asignarMateria(const QString& idProfesor, int idMateria) {
+bool ServicioProfesor::asignarMateria(const QString& idProfesor, int idMateria,
+                                      const QString& plan) {
     if (idProfesor.trimmed().isEmpty() || idMateria <= 0) return false;
+
+    QString error;
+    if (!validarPlan(plan, error)) {
+        qWarning() << error;
+        return false;
+    }
 
     QSqlQuery q(m_db);
     q.prepare(
-        "INSERT OR IGNORE INTO Profesor_Materia (id_Profesor, id_Materia) "
-        "VALUES (:id_Profesor, :id_Materia)"
+        "INSERT OR IGNORE INTO Profesor_Materia "
+        "(id_Profesor, id_Materia, codigo_PlanEstudio) "
+        "VALUES (:id_Profesor, :id_Materia, :plan)"
     );
     q.bindValue(":id_Profesor", idProfesor.trimmed());
     q.bindValue(":id_Materia",  idMateria);
+    q.bindValue(":plan", planAlmacenado(plan));
 
     if (!q.exec()) {
         qCritical() << "Error al asignar materia:" << q.lastError().text();
@@ -532,7 +545,8 @@ bool ServicioProfesor::asignarMateria(const QString& idProfesor, int idMateria) 
 }
 
 bool ServicioProfesor::asignarMateriaPorNombre(const QString& idProfesor,
-                                               const QString& nombreMateria) {
+                                               const QString& nombreMateria,
+                                               const QString& plan) {
     if (idProfesor.trimmed().isEmpty() || nombreMateria.trimmed().isEmpty()) {
         return false;
     }
@@ -546,19 +560,22 @@ bool ServicioProfesor::asignarMateriaPorNombre(const QString& idProfesor,
         return false;
     }
 
-    return asignarMateria(idProfesor, lookup.value("id").toInt());
+    return asignarMateria(idProfesor, lookup.value("id").toInt(), plan);
 }
 
-bool ServicioProfesor::quitarMateria(const QString& idProfesor, int idMateria) {
+bool ServicioProfesor::quitarMateria(const QString& idProfesor, int idMateria,
+                                     const QString& plan) {
     if (idProfesor.trimmed().isEmpty() || idMateria <= 0) return false;
 
     QSqlQuery q(m_db);
     q.prepare(
         "DELETE FROM Profesor_Materia "
-        "WHERE id_Profesor = :id_Profesor AND id_Materia = :id_Materia"
+        "WHERE id_Profesor = :id_Profesor AND id_Materia = :id_Materia "
+        "AND codigo_PlanEstudio = :plan"
     );
     q.bindValue(":id_Profesor", idProfesor.trimmed());
     q.bindValue(":id_Materia",  idMateria);
+    q.bindValue(":plan", planAlmacenado(plan));
 
     if (!q.exec()) {
         qCritical() << "Error al quitar materia:" << q.lastError().text();
@@ -582,7 +599,7 @@ bool ServicioProfesor::limpiarMaterias(const QString& idProfesor) {
 }
 
 bool ServicioProfesor::reemplazarMaterias(const QString& idProfesor,
-                                          const QVector<int>& idsMaterias,
+                                          const QVector<MateriaAsignadaDTO>& materias,
                                           QString& error) {
     const QString idLimpio = idProfesor.trimmed();
     if (idLimpio.isEmpty()) {
@@ -597,37 +614,51 @@ bool ServicioProfesor::reemplazarMaterias(const QString& idProfesor,
 
     QSqlQuery insertar(m_db);
     insertar.prepare(
-        "INSERT OR IGNORE INTO Profesor_Materia (id_Profesor, id_Materia) "
-        "VALUES (:id_Profesor, :id_Materia)");
+        "INSERT INTO Profesor_Materia "
+        "(id_Profesor, id_Materia, codigo_PlanEstudio) "
+        "VALUES (:id_Profesor, :id_Materia, :plan)");
 
-    for (int idMateria : idsMaterias) {
-        if (idMateria <= 0) {
+    for (const MateriaAsignadaDTO& materia : materias) {
+        if (materia.id <= 0) {
             error = QStringLiteral("Hay una materia inválida en la selección.");
             return false;
         }
+        if (!validarPlan(materia.plan, error))
+            return false;
+
         insertar.bindValue(":id_Profesor", idLimpio);
-        insertar.bindValue(":id_Materia", idMateria);
+        insertar.bindValue(":id_Materia", materia.id);
+        insertar.bindValue(":plan", planAlmacenado(materia.plan));
         if (!insertar.exec()) {
             error = QStringLiteral("No se pudieron guardar las materias del docente.");
             qCritical() << "Error al asignar materia:" << insertar.lastError().text();
             return false;
         }
+
     }
     return true;
 }
 
-// ─── Materias suplentes (tabla auxiliar) ───────────────────────────────────
+// ─── Materias suplentes (con ámbito de plan) ───────────────────────────────
 
-bool ServicioProfesor::asignarMateriaSuplente(const QString& idProfesor, int idMateria) {
+bool ServicioProfesor::asignarMateriaSuplente(const QString& idProfesor, int idMateria,
+                                              const QString& plan) {
     if (idProfesor.trimmed().isEmpty() || idMateria <= 0) return false;
-    asegurarTablaSuplentes();
+
+    QString error;
+    if (!validarPlan(plan, error)) {
+        qWarning() << error;
+        return false;
+    }
 
     QSqlQuery q(m_db);
     q.prepare(
-        "INSERT OR IGNORE INTO Profesor_Materia_Suplente (id_Profesor, id_Materia) "
-        "VALUES (:id_Profesor, :id_Materia)");
+        "INSERT OR IGNORE INTO Profesor_Materia_Suplente "
+        "(id_Profesor, id_Materia, codigo_PlanEstudio) "
+        "VALUES (:id_Profesor, :id_Materia, :plan)");
     q.bindValue(":id_Profesor", idProfesor.trimmed());
     q.bindValue(":id_Materia", idMateria);
+    q.bindValue(":plan", planAlmacenado(plan));
 
     if (!q.exec()) {
         qCritical() << "Error al asignar materia suplente:" << q.lastError().text();
@@ -636,15 +667,18 @@ bool ServicioProfesor::asignarMateriaSuplente(const QString& idProfesor, int idM
     return true;
 }
 
-bool ServicioProfesor::quitarMateriaSuplente(const QString& idProfesor, int idMateria) {
+bool ServicioProfesor::quitarMateriaSuplente(const QString& idProfesor, int idMateria,
+                                             const QString& plan) {
     if (idProfesor.trimmed().isEmpty() || idMateria <= 0) return false;
 
     QSqlQuery q(m_db);
     q.prepare(
         "DELETE FROM Profesor_Materia_Suplente "
-        "WHERE id_Profesor = :id_Profesor AND id_Materia = :id_Materia");
+        "WHERE id_Profesor = :id_Profesor AND id_Materia = :id_Materia "
+        "AND codigo_PlanEstudio = :plan");
     q.bindValue(":id_Profesor", idProfesor.trimmed());
     q.bindValue(":id_Materia", idMateria);
+    q.bindValue(":plan", planAlmacenado(plan));
 
     if (!q.exec()) {
         qCritical() << "Error al quitar materia suplente:" << q.lastError().text();
@@ -655,7 +689,6 @@ bool ServicioProfesor::quitarMateriaSuplente(const QString& idProfesor, int idMa
 
 bool ServicioProfesor::limpiarMateriasSuplentes(const QString& idProfesor) {
     if (idProfesor.trimmed().isEmpty()) return false;
-    asegurarTablaSuplentes();
 
     QSqlQuery q(m_db);
     q.prepare("DELETE FROM Profesor_Materia_Suplente WHERE id_Profesor = :id");
@@ -668,9 +701,9 @@ bool ServicioProfesor::limpiarMateriasSuplentes(const QString& idProfesor) {
     return true;
 }
 
-bool ServicioProfesor::reemplazarMateriasSuplentes(const QString& idProfesor,
-                                                   const QVector<int>& idsMaterias,
-                                                   QString& error) {
+bool ServicioProfesor::reemplazarMateriasSuplentes(
+    const QString& idProfesor, const QVector<MateriaAsignadaDTO>& materias,
+    QString& error) {
     const QString idLimpio = idProfesor.trimmed();
     if (idLimpio.isEmpty()) {
         error = QStringLiteral("ID de profesor inválido.");
@@ -684,16 +717,21 @@ bool ServicioProfesor::reemplazarMateriasSuplentes(const QString& idProfesor,
 
     QSqlQuery insertar(m_db);
     insertar.prepare(
-        "INSERT OR IGNORE INTO Profesor_Materia_Suplente (id_Profesor, id_Materia) "
-        "VALUES (:id_Profesor, :id_Materia)");
+        "INSERT OR IGNORE INTO Profesor_Materia_Suplente "
+        "(id_Profesor, id_Materia, codigo_PlanEstudio) "
+        "VALUES (:id_Profesor, :id_Materia, :plan)");
 
-    for (int idMateria : idsMaterias) {
-        if (idMateria <= 0) {
+    for (const MateriaAsignadaDTO& materia : materias) {
+        if (materia.id <= 0) {
             error = QStringLiteral("Hay una materia suplente inválida en la selección.");
             return false;
         }
+        if (!validarPlan(materia.plan, error))
+            return false;
+
         insertar.bindValue(":id_Profesor", idLimpio);
-        insertar.bindValue(":id_Materia", idMateria);
+        insertar.bindValue(":id_Materia", materia.id);
+        insertar.bindValue(":plan", planAlmacenado(materia.plan));
         if (!insertar.exec()) {
             error = QStringLiteral("No se pudieron guardar las materias suplentes del docente.");
             qCritical() << "Error al asignar materia suplente:" << insertar.lastError().text();

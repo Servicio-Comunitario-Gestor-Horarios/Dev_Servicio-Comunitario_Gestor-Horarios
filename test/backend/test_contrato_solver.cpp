@@ -198,6 +198,30 @@ private slots:
         return cfg;
     }
 
+    // ─── elegibilidad docente-materia por plan ───
+
+    void docenteOptaPorMateria_respetaElPlanDeLaAsignacion()
+    {
+        ProfesorSolverConfig prof;
+        prof.materias_asignadas_plan = {AsignacionMateria{0, QStringLiteral("31059")}};
+        prof.materias_suplente = {MateriaSuplente{1, 1, QStringLiteral("31060")}};
+        prof.materias_asignadas = {2};
+
+        // Titular solo en su plan; suplente solo en el suyo.
+        QVERIFY(docenteOptaPorMateria(prof, QStringLiteral("31059"), 0));
+        QVERIFY(!docenteOptaPorMateria(prof, QStringLiteral("31060"), 0));
+        QVERIFY(docenteOptaPorMateria(prof, QStringLiteral("31060"), 1));
+        QVERIFY(!docenteOptaPorMateria(prof, QStringLiteral("31059"), 1));
+
+        // La asignación global vale para cualquier plan.
+        QVERIFY(docenteOptaPorMateria(prof, QStringLiteral("31059"), 2));
+        QVERIFY(docenteOptaPorMateria(prof, QStringLiteral("31060"), 2));
+
+        // Titularidad: el suplente no cuenta como titular.
+        QVERIFY(docenteEsTitular(prof, QStringLiteral("31059"), 0));
+        QVERIFY(!docenteEsTitular(prof, QStringLiteral("31060"), 1));
+    }
+
     // ─── segmentosTurno ───
 
     void segmentosTurno_mananaCortaEnSlot1()

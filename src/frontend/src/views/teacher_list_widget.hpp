@@ -14,6 +14,7 @@
 #include <QTableWidget>
 #include <QPushButton>
 #include <QLabel>
+#include <QHash>
 #include <QSet>
 #include <QStringList>
 #include <QTime>
@@ -21,6 +22,7 @@
 
 #include "backend/data/franja_horaria.hpp"
 #include "backend/services/ServicioPreferencias.hpp"
+#include "backend/services/ServicioProfesor.hpp"
 #include "services/rejilla_docente.hpp"
 
 class NucleoDatos;
@@ -125,4 +127,6 @@ private:
     QStringList m_titularesOriginal;
     QStringList m_suplentes;
     QStringList m_suplentesOriginal;
+    /// Etiqueta visible de una materia ("Nombre — plan" o "Nombre") -> asignación.
+    QHash<QString, MateriaAsignadaDTO> m_opcionesMaterias;
 };

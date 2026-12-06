@@ -573,10 +573,14 @@ private slots:
         QVector<PreferenciaDTO> preferencias;
         preferencias.append(preferencia);
 
-        QVector<int> titulares;
-        titulares.append(mat1.valor.id);
-        QVector<int> suplentes;
-        suplentes.append(mat2.valor.id);
+        QVector<MateriaAsignadaDTO> titulares;
+        MateriaAsignadaDTO titular;
+        titular.id = mat1.valor.id;
+        titulares.append(titular);
+        QVector<MateriaAsignadaDTO> suplentes;
+        MateriaAsignadaDTO suplente;
+        suplente.id = mat2.valor.id;
+        suplentes.append(suplente);
 
         QString error;
         QVERIFY2(m_nucleo->guardarFichaDocente("P1", disponibilidad, preferencias,
@@ -619,8 +623,10 @@ private slots:
 
         QVector<FranjaHoraria> validas;
         validas.append(franja(1, 7, 0, 8, 0));
-        QVector<int> titulares;
-        titulares.append(materia.valor.id);
+        QVector<MateriaAsignadaDTO> titulares;
+        MateriaAsignadaDTO titular;
+        titular.id = materia.valor.id;
+        titulares.append(titular);
 
         QString error;
         QVERIFY2(m_nucleo->guardarFichaDocente("P1", validas, {}, titulares, {}, &error),
@@ -639,14 +645,44 @@ private slots:
         QCOMPARE(despues.valor.materias.size(), 1);
     }
 
+    void docentes_mismaMateriaEnPlanesDistintos_permiteTitularYSuplente()
+    {
+        QVERIFY(m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com").ok);
+        auto materia = m_nucleo->crearMateria("Matemática", QString(), m_idTipoAula);
+        QVERIFY(materia.ok);
+        QVERIFY(m_nucleo->crearPlan("31059", "Plan A").ok);
+        QVERIFY(m_nucleo->crearPlan("31060", "Plan B").ok);
+
+        MateriaAsignadaDTO titular;
+        titular.id = materia.valor.id;
+        titular.plan = QStringLiteral("31059");
+        MateriaAsignadaDTO suplente;
+        suplente.id = materia.valor.id;
+        suplente.plan = QStringLiteral("31060");
+
+        QString error;
+        QVERIFY2(m_nucleo->guardarFichaDocente("P1", {}, {}, {titular}, {suplente},
+                                               &error),
+                 qPrintable(error));
+
+        const auto guardado = m_nucleo->obtenerDocente("P1");
+        QVERIFY(guardado.ok);
+        QCOMPARE(guardado.valor.materias.size(), 1);
+        QCOMPARE(guardado.valor.materias.first().plan, QStringLiteral("31059"));
+        QCOMPARE(guardado.valor.materiasSuplentes.size(), 1);
+        QCOMPARE(guardado.valor.materiasSuplentes.first().plan, QStringLiteral("31060"));
+    }
+
     void docentes_materiaTitularYSuplenteALaVez_falla()
     {
         QVERIFY(m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com").ok);
         auto materia = m_nucleo->crearMateria("Matemática", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
 
-        QVector<int> ids;
-        ids.append(materia.valor.id);
+        QVector<MateriaAsignadaDTO> ids;
+        MateriaAsignadaDTO asignacion;
+        asignacion.id = materia.valor.id;
+        ids.append(asignacion);
 
         QString error;
         QVERIFY(!m_nucleo->guardarFichaDocente("P1", {}, {}, ids, ids, &error));

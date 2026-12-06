@@ -9,9 +9,10 @@
 
 /// Orquesta la apertura de la base de datos local (RF-6).
 ///
-/// Esquema único: si el archivo no existe se crea entero; si existe, su versión y
-/// su catálogo deben coincidir con el esquema esperado. Cualquier otra cosa es un
-/// **fallo de esquema**: no se migra ni se borran datos (constitución §5).
+/// Si el archivo no existe se crea entero. Si existe y su versión es la actual,
+/// se verifica el catálogo y se abre. Si su versión es la inmediatamente anterior
+/// migrable, se crea un respaldo obligatorio y se migra conservando los datos.
+/// Cualquier otra versión es un **fallo de esquema**: no se toca la base.
 /// La conexión se abre y cierra dentro de esta unidad con un nombre único.
 namespace AperturaBaseDatos
 {
@@ -20,6 +21,8 @@ namespace AperturaBaseDatos
     {
         OkCreada,       ///< No existía: se creó con el esquema único.
         OkAbierta,      ///< Existía con versión y catálogo esperados: se abrió sin tocar.
+        OkMigrada,      ///< Existía en la versión migrable: se respaldó y migró.
+        FalloRespaldo,  ///< No se pudo respaldar antes de migrar; no se tocó la base.
         FalloEsquema,   ///< Versión o catálogo no corresponden al esquema esperado.
         FalloApertura   ///< No se pudo abrir la base o crear el esquema.
     };
@@ -33,16 +36,24 @@ namespace AperturaBaseDatos
         /// Indica si la apertura terminó con la base operativa.
         bool ok() const
         {
-            return estado == Estado::OkCreada || estado == Estado::OkAbierta;
+            return estado == Estado::OkCreada || estado == Estado::OkAbierta
+                || estado == Estado::OkMigrada;
         }
+
+        /// Ruta del respaldo creado antes de una migración (vacía si no hubo).
+        QString rutaRespaldo;
     };
 
     /// Dependencias inyectables de la apertura (tests). Vacías = valores de producción
-    /// (`VersionEsquema::crearEsquema` y `VersionEsquema::esquemaEsperado`).
+    /// (`VersionEsquema::crearEsquema`, `VersionEsquema::migrarEsquema`,
+    /// `Respaldo::crearRespaldo` y `VersionEsquema::esquemaEsperado`).
     struct Opciones
     {
         int versionEsperada = VersionEsquema::VERSION_ESQUEMA_ACTUAL;
+        int versionMigrable = VersionEsquema::VERSION_ESQUEMA_MIGRABLE;
         std::function<bool(QSqlDatabase&)> crear;
+        std::function<bool(QSqlDatabase&, int)> migrar;
+        std::function<bool(QSqlDatabase&, const QString&, QString*)> respaldar;
         std::function<bool(QSqlDatabase&)> verificar;
     };
 

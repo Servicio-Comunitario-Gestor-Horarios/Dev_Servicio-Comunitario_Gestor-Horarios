@@ -154,12 +154,27 @@ namespace
             ")"
         )) return false;
 
-        // ── Profesor-Materia (N:M) ──
+        // ── Profesor-Materia (N:M con ámbito de plan) ──
+        // `codigo_PlanEstudio` vacío = la materia se puede impartir en cualquier plan;
+        // un código concreto limita la cualificación a ese plan. No se declara FK
+        // porque la cadena vacía no es un código de plan; el servicio valida el código.
         if (!ejecutar(query,
             "CREATE TABLE IF NOT EXISTS Profesor_Materia ("
             "id_Profesor TEXT NOT NULL REFERENCES Profesores(id),"
             "id_Materia INTEGER NOT NULL REFERENCES Materias(id),"
-            "PRIMARY KEY (id_Profesor, id_Materia)"
+            "codigo_PlanEstudio TEXT NOT NULL DEFAULT '',"
+            "PRIMARY KEY (id_Profesor, id_Materia, codigo_PlanEstudio)"
+            ")"
+        )) return false;
+
+        // Materias en las que el docente puede actuar como suplente. Antes era una
+        // tabla auxiliar creada bajo demanda; desde v9 forma parte del esquema.
+        if (!ejecutar(query,
+            "CREATE TABLE IF NOT EXISTS Profesor_Materia_Suplente ("
+            "id_Profesor TEXT NOT NULL REFERENCES Profesores(id),"
+            "id_Materia INTEGER NOT NULL REFERENCES Materias(id),"
+            "codigo_PlanEstudio TEXT NOT NULL DEFAULT '',"
+            "PRIMARY KEY (id_Profesor, id_Materia, codigo_PlanEstudio)"
             ")"
         )) return false;
 
@@ -297,6 +312,74 @@ namespace
 
         return true;
 }
+}
+
+bool Migracion::migrarV8aV9(QSqlDatabase& db)
+{
+    QSqlQuery query(db);
+
+    // ── Profesor_Materia: nueva PK (profesor, materia, plan) ──
+    if (!ejecutar(query, "DROP TABLE IF EXISTS Profesor_Materia_v9")) return false;
+    if (!ejecutar(query,
+        "CREATE TABLE Profesor_Materia_v9 ("
+        "id_Profesor TEXT NOT NULL REFERENCES Profesores(id),"
+        "id_Materia INTEGER NOT NULL REFERENCES Materias(id),"
+        "codigo_PlanEstudio TEXT NOT NULL DEFAULT '',"
+        "PRIMARY KEY (id_Profesor, id_Materia, codigo_PlanEstudio)"
+        ")")) return false;
+
+    if (!ejecutar(query,
+        "INSERT INTO Profesor_Materia_v9 (id_Profesor, id_Materia, codigo_PlanEstudio) "
+        "SELECT id_Profesor, id_Materia, '' FROM Profesor_Materia")) return false;
+
+    if (!ejecutar(query, "DROP TABLE Profesor_Materia")) return false;
+    if (!ejecutar(query,
+        "ALTER TABLE Profesor_Materia_v9 RENAME TO Profesor_Materia")) return false;
+
+    // ── Profesor_Materia_Suplente: puede existir (tabla auxiliar v8) o no ──
+    bool existeSuplente = false;
+    {
+        QSqlQuery existe(db);
+        existe.prepare(QStringLiteral(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+            "AND name = 'Profesor_Materia_Suplente'"));
+        if (!existe.exec()) return false;
+        existeSuplente = existe.next();
+    }
+
+    if (existeSuplente)
+    {
+        if (!ejecutar(query, "DROP TABLE IF EXISTS Profesor_Materia_Suplente_v9")) return false;
+        if (!ejecutar(query,
+            "CREATE TABLE Profesor_Materia_Suplente_v9 ("
+            "id_Profesor TEXT NOT NULL REFERENCES Profesores(id),"
+            "id_Materia INTEGER NOT NULL REFERENCES Materias(id),"
+            "codigo_PlanEstudio TEXT NOT NULL DEFAULT '',"
+            "PRIMARY KEY (id_Profesor, id_Materia, codigo_PlanEstudio)"
+            ")")) return false;
+
+        if (!ejecutar(query,
+            "INSERT INTO Profesor_Materia_Suplente_v9 "
+            "(id_Profesor, id_Materia, codigo_PlanEstudio) "
+            "SELECT id_Profesor, id_Materia, '' FROM Profesor_Materia_Suplente")) return false;
+
+        if (!ejecutar(query, "DROP TABLE Profesor_Materia_Suplente")) return false;
+        if (!ejecutar(query,
+            "ALTER TABLE Profesor_Materia_Suplente_v9 "
+            "RENAME TO Profesor_Materia_Suplente")) return false;
+    }
+    else
+    {
+        if (!ejecutar(query,
+            "CREATE TABLE Profesor_Materia_Suplente ("
+            "id_Profesor TEXT NOT NULL REFERENCES Profesores(id),"
+            "id_Materia INTEGER NOT NULL REFERENCES Materias(id),"
+            "codigo_PlanEstudio TEXT NOT NULL DEFAULT '',"
+            "PRIMARY KEY (id_Profesor, id_Materia, codigo_PlanEstudio)"
+            ")")) return false;
+    }
+
+    return true;
 }
 
 bool Migracion::aplicarPaso(QSqlDatabase& db)

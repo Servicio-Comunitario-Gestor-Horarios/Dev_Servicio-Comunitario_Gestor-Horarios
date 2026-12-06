@@ -58,9 +58,9 @@ QString huellaDatos(const DatosDominio& datos, int duracionMinutos,
                          .arg(disp.franja.inicio.toString(QStringLiteral("HH:mm")),
                               disp.franja.fin.toString(QStringLiteral("HH:mm")));
         for (const MateriaAsignadaDTO& m : d.materias)
-            canon += QStringLiteral("mat:%1;").arg(m.id);
+            canon += QStringLiteral("mat:%1|%2;").arg(m.id).arg(m.plan);
         for (const MateriaAsignadaDTO& m : d.materiasSuplentes)
-            canon += QStringLiteral("sup:%1;").arg(m.id);
+            canon += QStringLiteral("sup:%1|%2;").arg(m.id).arg(m.plan);
     }
     for (const AulaDTO& a : datos.aulas)
         canon += QStringLiteral("A:%1|%2|%3|%4;")

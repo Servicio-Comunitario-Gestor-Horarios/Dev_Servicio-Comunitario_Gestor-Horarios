@@ -243,6 +243,7 @@ QVector<MateriaSuplente> parsearMateriasSuplentes(const QJsonArray& arr)
         MateriaSuplente m;
         m.materiaIDx = leerEntero(o, "materia_idx");
         m.peso       = leerEntero(o, "peso");
+        m.plan       = leerTexto(o, "plan");
         suplentes.append(m);
     }
     return suplentes;
@@ -254,6 +255,32 @@ QJsonArray aJson(const QVector<MateriaSuplente>& suplentes)
         QJsonObject obj;
         obj["materia_idx"] = m.materiaIDx;
         obj["peso"]        = m.peso;
+        if (!m.plan.isEmpty())
+            obj["plan"] = m.plan;
+        arr.append(obj);
+    }
+    return arr;
+}
+QVector<AsignacionMateria> parsearAsignacionesPlan(const QJsonArray& arr)
+{
+    QVector<AsignacionMateria> asignaciones;
+    for (const QJsonValue& valor : arr) {
+        const QJsonObject o = valor.toObject();
+        AsignacionMateria a;
+        a.materiaIDx = leerEntero(o, "materia_idx");
+        a.plan       = leerTexto(o, "plan");
+        asignaciones.append(a);
+    }
+    return asignaciones;
+}
+QJsonArray aJson(const QVector<AsignacionMateria>& asignaciones)
+{
+    QJsonArray arr;
+    for (const AsignacionMateria& a : asignaciones) {
+        QJsonObject obj;
+        obj["materia_idx"] = a.materiaIDx;
+        if (!a.plan.isEmpty())
+            obj["plan"] = a.plan;
         arr.append(obj);
     }
     return arr;
@@ -294,6 +321,8 @@ QVector<ProfesorSolverConfig> parsearProfesores(const QJsonArray& arr)
         p.plan               = leerTexto(o, "plan");
         p.anios              = leerEnteros(o["anios"].toArray());
         p.materias_asignadas = leerEnteros(o["materias_asignadas"].toArray());
+        p.materias_asignadas_plan =
+            parsearAsignacionesPlan(o["materias_asignadas_plan"].toArray());
         p.materias_suplente  = parsearMateriasSuplentes(o["materias_suplente"].toArray());
         p.disponibilidad     = parsearDisponibilidad(o["disponibilidad"].toArray());
         profesores.append(p);
@@ -312,6 +341,8 @@ QJsonArray aJson(const QVector<ProfesorSolverConfig>& profesores)
         obj["plan"]               = p.plan;
         obj["anios"]              = aJson(p.anios);
         obj["materias_asignadas"] = aJson(p.materias_asignadas);
+        if (!p.materias_asignadas_plan.isEmpty())
+            obj["materias_asignadas_plan"] = aJson(p.materias_asignadas_plan);
         obj["materias_suplente"]  = aJson(p.materias_suplente);
         obj["disponibilidad"]     = aJson(p.disponibilidad);
         arr.append(obj);
@@ -612,14 +643,36 @@ QString validarIndicesMaterias(const SolverConfig& c)
             const QString e = validarIndice(m.materiaIDx, nM, QStringLiteral("V4 materia del plan"));
             if (!e.isEmpty()) return e;
         }
+    const auto planExiste = [&c](const QString& plan) {
+        if (plan.isEmpty())
+            return true;
+        for (const PlanSolverConfig& p : c.planes)
+            if (p.codigo == plan)
+                return true;
+        return false;
+    };
+
     for (const ProfesorSolverConfig& p : c.profesores) {
         for (int idx : p.materias_asignadas) {
             const QString e = validarIndice(idx, nM, QStringLiteral("V4 materia asignada"));
             if (!e.isEmpty()) return e;
         }
+        for (const AsignacionMateria& a : p.materias_asignadas_plan) {
+            const QString e = validarIndice(a.materiaIDx, nM,
+                                            QStringLiteral("V4 materia asignada por plan"));
+            if (!e.isEmpty()) return e;
+            if (!planExiste(a.plan))
+                return QStringLiteral("V4: la materia asignada del docente «%1» referencia"
+                                      " el plan «%2», que no está embebido.")
+                    .arg(p.nombre, a.plan);
+        }
         for (const MateriaSuplente& s : p.materias_suplente) {
             const QString e = validarIndice(s.materiaIDx, nM, QStringLiteral("V4 materia suplente"));
             if (!e.isEmpty()) return e;
+            if (!planExiste(s.plan))
+                return QStringLiteral("V4: la materia suplente del docente «%1» referencia"
+                                      " el plan «%2», que no está embebido.")
+                    .arg(p.nombre, s.plan);
         }
     }
     return {};
@@ -694,7 +747,8 @@ QString validarListasNoVacias(const SolverConfig& c)
             return QStringLiteral("V10: el curso %1%2 no tiene materias en su plan.").arg(cu.anio).arg(cu.seccion);
     }
     for (const ProfesorSolverConfig& p : c.profesores)
-        if (p.materias_asignadas.isEmpty() && p.materias_suplente.isEmpty())
+        if (p.materias_asignadas.isEmpty() && p.materias_asignadas_plan.isEmpty()
+            && p.materias_suplente.isEmpty())
             return QStringLiteral("V10: el docente '%1' no tiene materias.").arg(p.nombre);
     return {};
 }

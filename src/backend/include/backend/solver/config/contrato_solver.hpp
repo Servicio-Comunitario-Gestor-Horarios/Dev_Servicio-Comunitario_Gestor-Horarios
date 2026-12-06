@@ -106,8 +106,14 @@ QString tipoGeneralAula();
 
 QVector<PlanMateriaConfig> materiasDelCurso(const SolverConfig& config, const CursoSolverConfig& curso);
 
-/// ¿El docente `prof` opta por la materia `materiaIDx` (titular o suplente declarado)?
-bool docenteOptaPorMateria(const ProfesorSolverConfig& prof, int materiaIDx);
+/// ¿El docente `prof` opta por la materia `materiaIDx` en el plan `planCurso`
+/// (titular o suplente declarado)? Una asignación con plan vacío vale para cualquier plan.
+bool docenteOptaPorMateria(const ProfesorSolverConfig& prof, const QString& planCurso,
+                           int materiaIDx);
+
+/// ¿El docente `prof` es TITULAR de la materia `materiaIDx` en el plan `planCurso`?
+bool docenteEsTitular(const ProfesorSolverConfig& prof, const QString& planCurso,
+                      int materiaIDx);
 
 /// Slots (índices) del día `dia` en que el docente `prof` puede dar clase para el turno declarado
 /// del curso `curso`: intersección de las franjas del turno del curso (D11), su disponibilidad y

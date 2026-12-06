@@ -195,8 +195,28 @@ Resultado<EntradaConstruida> construirEntradaCompleta(const DatosDominio& datos,
         for (const MateriaAsignadaDTO& m : d.materias)
         {
             const int idx = indiceMateria(datos.materias, m.id);
-            if (idx >= 0)
+            if (idx < 0)
+                continue;
+            if (m.plan.isEmpty())
                 prof.materias_asignadas.append(idx);
+            else
+                prof.materias_asignadas_plan.append(AsignacionMateria{idx, m.plan});
+        }
+
+        // Si el preset no trae suplentes, se usan los guardados en la ficha.
+        if (prof.materias_suplente.isEmpty())
+        {
+            QSet<QString> agregadas;
+            for (const MateriaAsignadaDTO& m : d.materiasSuplentes)
+            {
+                const int idx = indiceMateria(datos.materias, m.id);
+                const QString clave = QStringLiteral("%1|%2").arg(idx).arg(m.plan);
+                if (idx >= 0 && !agregadas.contains(clave))
+                {
+                    agregadas.insert(clave);
+                    prof.materias_suplente.append(MateriaSuplente{idx, 1, m.plan});
+                }
+            }
         }
 
         for (const DisponibilidadDTO& disp : d.disponibilidad)
@@ -243,8 +263,13 @@ Resultado<EntradaConstruida> construirEntradaCompleta(const DatosDominio& datos,
 
     for (const CursoSolverConfig& c : salida.cursos)
         embeberPlan(c.plan);
-    for (const ProfesorSolverConfig& p : salida.profesores)
+    for (const ProfesorSolverConfig& p : salida.profesores) {
         embeberPlan(p.plan);
+        for (const AsignacionMateria& a : p.materias_asignadas_plan)
+            embeberPlan(a.plan);
+        for (const MateriaSuplente& s : p.materias_suplente)
+            embeberPlan(s.plan);
+    }
 
     // Dimensiones derivadas (conteos) + días/slots desde el preset.
     salida.dimensiones.num_profesores = salida.profesores.size();

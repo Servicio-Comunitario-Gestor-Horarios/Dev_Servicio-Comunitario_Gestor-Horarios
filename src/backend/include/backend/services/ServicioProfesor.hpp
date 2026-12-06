@@ -18,10 +18,11 @@ struct DisponibilidadDTO {
     FranjaHoraria franja;
 };
 
-/// Materia asignada al profesor (id + nombre).
+/// Materia asignada al profesor (id + nombre + ámbito de plan).
 struct MateriaAsignadaDTO {
     int id = 0;                  ///< id_Materia en la tabla Materias
     QString nombre;
+    QString plan;                ///< Código de plan; vacío = cualquier plan
 };
 
 /// Representación persistente de un Profesor.
@@ -80,24 +81,30 @@ public:
                                   const QVector<FranjaHoraria>& franjas,
                                   QString& error);
 
-    // Materias (N:M)
-    bool asignarMateria(const QString& idProfesor, int idMateria);
-    bool asignarMateriaPorNombre(const QString& idProfesor, const QString& nombreMateria);
-    bool quitarMateria(const QString& idProfesor, int idMateria);
+    // Materias (N:M con ámbito de plan; plan vacío = cualquier plan)
+    bool asignarMateria(const QString& idProfesor, int idMateria,
+                        const QString& plan = QString());
+    bool asignarMateriaPorNombre(const QString& idProfesor, const QString& nombreMateria,
+                                 const QString& plan = QString());
+    bool quitarMateria(const QString& idProfesor, int idMateria,
+                       const QString& plan = QString());
     bool limpiarMaterias(const QString& idProfesor);
 
     /// Reemplaza las materias titulares del docente (transacción del llamador).
     bool reemplazarMaterias(const QString& idProfesor,
-                            const QVector<int>& idsMaterias, QString& error);
+                            const QVector<MateriaAsignadaDTO>& materias, QString& error);
 
-    // Materias suplentes (tabla auxiliar)
-    bool asignarMateriaSuplente(const QString& idProfesor, int idMateria);
-    bool quitarMateriaSuplente(const QString& idProfesor, int idMateria);
+    // Materias suplentes (misma semántica de plan)
+    bool asignarMateriaSuplente(const QString& idProfesor, int idMateria,
+                                const QString& plan = QString());
+    bool quitarMateriaSuplente(const QString& idProfesor, int idMateria,
+                               const QString& plan = QString());
     bool limpiarMateriasSuplentes(const QString& idProfesor);
 
     /// Reemplaza las materias suplentes del docente (transacción del llamador).
     bool reemplazarMateriasSuplentes(const QString& idProfesor,
-                                     const QVector<int>& idsMaterias, QString& error);
+                                     const QVector<MateriaAsignadaDTO>& materias,
+                                     QString& error);
 
     // Extracción para solver
     QVector<Profesor>   obtenerTodosParaSolver() const;
@@ -117,8 +124,6 @@ private:
     bool cargarPreferencias(ProfesorDTO& dto) const;
     bool cargarMaterias(ProfesorDTO& dto) const;
 
-    /// Crea la tabla auxiliar de materias suplentes si no existe. Se mantiene
-    /// fuera de `Migracion` para no alterar la huella del esquema versionado:
-    /// es una tabla opcional y compatible con bases de la versión actual.
-    bool asegurarTablaSuplentes() const;
+    /// Valida que `plan` esté vacío o exista en `PlanEstudio`.
+    bool validarPlan(const QString& plan, QString& error) const;
 };

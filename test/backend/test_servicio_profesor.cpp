@@ -1,3 +1,4 @@
+#include <QSet>
 #include <QTest>
 #include <QTemporaryDir>
 #include <QSqlDatabase>
@@ -23,6 +24,16 @@ int idTipoGeneral(QSqlDatabase& db)
     if (!query.exec() || !query.next())
         return -1;
     return query.value(0).toInt();
+}
+
+bool crearPlan(QSqlDatabase& db, const QString& codigo)
+{
+    QSqlQuery query(db);
+    query.prepare(QStringLiteral(
+        "INSERT INTO PlanEstudio (codigo, nombre) VALUES (:codigo, :nombre)"));
+    query.bindValue(QStringLiteral(":codigo"), codigo);
+    query.bindValue(QStringLiteral(":nombre"), QStringLiteral("Plan %1").arg(codigo));
+    return query.exec();
 }
 
 } // namespace
@@ -586,6 +597,84 @@ private slots:
         QCOMPARE(obtenido.valor.materias.size(), 1); // No duplicado
     }
 
+    void asignarMateria_conPlan_seCargaYSeDistingueDelGlobal() {
+        QVERIFY(m_servicio->crearProfesor(
+            "P-1850", "Dr. Plan", "plan@uni.edu").ok);
+        auto materia = m_servicioMaterias->crearMateria("Matemática", QString(),
+                                                        m_idTipoAula);
+        QVERIFY(materia.ok);
+        QVERIFY(crearPlan(m_dbManager->database(), QStringLiteral("31059")));
+
+        QVERIFY(m_servicio->asignarMateria("P-1850", materia.valor.id,
+                                           QStringLiteral("31059")));
+        QVERIFY(m_servicio->asignarMateria("P-1850", materia.valor.id));
+
+        const auto obtenido = m_servicio->obtenerProfesor("P-1850");
+        QVERIFY(obtenido.ok);
+        QCOMPARE(obtenido.valor.materias.size(), 2);
+        QSet<QString> planes;
+        for (const MateriaAsignadaDTO& m : obtenido.valor.materias)
+            planes.insert(m.plan);
+        QVERIFY(planes.contains(QStringLiteral("31059")));
+        QVERIFY(planes.contains(QString()));
+    }
+
+    void asignarMateria_planInexistente_falla() {
+        QVERIFY(m_servicio->crearProfesor(
+            "P-1860", "Dr. Plan", "plan2@uni.edu").ok);
+        auto materia = m_servicioMaterias->crearMateria("Matemática 2", QString(),
+                                                        m_idTipoAula);
+        QVERIFY(materia.ok);
+
+        QVERIFY(!m_servicio->asignarMateria("P-1860", materia.valor.id,
+                                            QStringLiteral("99999")));
+        QVERIFY(m_servicio->obtenerProfesor("P-1860").valor.materias.isEmpty());
+    }
+
+    void reemplazarMaterias_mismaMateriaEnDosPlanes_permite() {
+        QVERIFY(m_servicio->crearProfesor(
+            "P-1870", "Dr. Plan", "plan3@uni.edu").ok);
+        auto materia = m_servicioMaterias->crearMateria("Física 2", QString(),
+                                                        m_idTipoAula);
+        QVERIFY(materia.ok);
+        QVERIFY(crearPlan(m_dbManager->database(), QStringLiteral("31059")));
+        QVERIFY(crearPlan(m_dbManager->database(), QStringLiteral("31060")));
+
+        MateriaAsignadaDTO primera;
+        primera.id = materia.valor.id;
+        primera.plan = QStringLiteral("31059");
+        MateriaAsignadaDTO segunda;
+        segunda.id = materia.valor.id;
+        segunda.plan = QStringLiteral("31060");
+
+        QString error;
+        QVERIFY2(m_servicio->reemplazarMaterias("P-1870", {primera, segunda}, error),
+                 qPrintable(error));
+        const auto obtenido = m_servicio->obtenerProfesor("P-1870");
+        QCOMPARE(obtenido.valor.materias.size(), 2);
+    }
+
+    void quitarMateria_conPlan_borraSoloEsePlan() {
+        QVERIFY(m_servicio->crearProfesor(
+            "P-1880", "Dr. Plan", "plan4@uni.edu").ok);
+        auto materia = m_servicioMaterias->crearMateria("Química 2", QString(),
+                                                        m_idTipoAula);
+        QVERIFY(materia.ok);
+        QVERIFY(crearPlan(m_dbManager->database(), QStringLiteral("31059")));
+        QVERIFY(crearPlan(m_dbManager->database(), QStringLiteral("31060")));
+
+        QVERIFY(m_servicio->asignarMateria("P-1880", materia.valor.id,
+                                           QStringLiteral("31059")));
+        QVERIFY(m_servicio->asignarMateria("P-1880", materia.valor.id,
+                                           QStringLiteral("31060")));
+        QVERIFY(m_servicio->quitarMateria("P-1880", materia.valor.id,
+                                          QStringLiteral("31059")));
+
+        const auto obtenido = m_servicio->obtenerProfesor("P-1880");
+        QCOMPARE(obtenido.valor.materias.size(), 1);
+        QCOMPARE(obtenido.valor.materias.first().plan, QStringLiteral("31060"));
+    }
+
     void asignarMateria_parametrosInvalidos_falla() {
         auto materia = m_servicioMaterias->crearMateria("Química", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
@@ -807,8 +896,10 @@ private slots:
         QCOMPARE(obtenido.valor.materiasSuplentes.size(), 2);
         QVERIFY(obtenido.valor.materias.isEmpty());
 
-        QVector<int> ids;
-        ids.append(mat1.valor.id);
+        QVector<MateriaAsignadaDTO> ids;
+        MateriaAsignadaDTO seleccion;
+        seleccion.id = mat1.valor.id;
+        ids.append(seleccion);
         QString error;
         QVERIFY(m_servicio->reemplazarMateriasSuplentes("P-2800", ids, error));
         QVERIFY2(error.isEmpty(), qPrintable(error));

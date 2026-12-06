@@ -1,5 +1,8 @@
 #include "backend/database/apertura_base_datos.hpp"
 
+#include "backend/database/respaldo.hpp"
+
+#include <QDateTime>
 #include <QDebug>
 #include <QFile>
 #include <QSqlError>
@@ -19,7 +22,11 @@ namespace
                        const QString& ruta,
                        bool existe,
                        int versionEsperada,
+                       int versionMigrable,
                        const std::function<bool(QSqlDatabase&)>& crear,
+                       const std::function<bool(QSqlDatabase&, int)>& migrar,
+                       const std::function<bool(QSqlDatabase&, const QString&, QString*)>&
+                           respaldar,
                        const std::function<bool(QSqlDatabase&)>& verificar)
     {
         Resultado resultado;
@@ -55,7 +62,8 @@ namespace
         const int versionArchivo = VersionEsquema::leerVersionEsquema(db);
 
         const VersionEsquema::EstadoApertura decision =
-            VersionEsquema::decidirApertura(true, versionArchivo, versionEsperada);
+            VersionEsquema::decidirApertura(true, versionArchivo, versionEsperada,
+                                            versionMigrable);
 
         if (decision == VersionEsquema::EstadoApertura::Abrir && verificar(db))
         {
@@ -64,6 +72,64 @@ namespace
                 QStringLiteral("La base de datos «%1» ya está en la versión %2.")
                     .arg(ruta)
                     .arg(versionArchivo);
+            return resultado;
+        }
+
+        // Versión migrable: respaldo obligatorio y migración conservadora.
+        if (decision == VersionEsquema::EstadoApertura::Migrar)
+        {
+            const QString rutaRespaldo =
+                Respaldo::rutaRespaldoLibre(ruta, QDateTime::currentDateTime());
+            QString errorRespaldo;
+
+            if (rutaRespaldo.isEmpty() || !respaldar(db, rutaRespaldo, &errorRespaldo))
+            {
+                resultado.estado = Estado::FalloRespaldo;
+                resultado.detalle =
+                    QStringLiteral("No se pudo crear el respaldo obligatorio de «%1» antes de"
+                                   " migrar: %2. La base no se ha modificado.")
+                        .arg(ruta, errorRespaldo.isEmpty() ? QStringLiteral("sin ruta disponible")
+                                                          : errorRespaldo);
+                qCritical() << resultado.detalle;
+                return resultado;
+            }
+
+            // La reconstrucción de tablas necesita las claves foráneas desactivadas.
+            {
+                QSqlQuery pragma(db);
+                pragma.exec(QStringLiteral("PRAGMA foreign_keys = OFF"));
+            }
+
+            const bool migrado = migrar(db, versionArchivo);
+
+            {
+                QSqlQuery pragma(db);
+                pragma.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
+            }
+
+            if (!migrado)
+            {
+                resultado.estado = Estado::FalloEsquema;
+                resultado.rutaRespaldo = rutaRespaldo;
+                resultado.detalle =
+                    QStringLiteral("No se pudo migrar «%1» de la versión %2 a la %3. La base"
+                                   " conserva su versión y sus datos originales. Respaldo: %4.")
+                        .arg(ruta)
+                        .arg(versionArchivo)
+                        .arg(versionEsperada)
+                        .arg(rutaRespaldo);
+                qCritical() << resultado.detalle;
+                return resultado;
+            }
+
+            resultado.estado = Estado::OkMigrada;
+            resultado.rutaRespaldo = rutaRespaldo;
+            resultado.detalle =
+                QStringLiteral("Se migró «%1» de la versión %2 a la %3. Respaldo: %4.")
+                    .arg(ruta)
+                    .arg(versionArchivo)
+                    .arg(versionEsperada)
+                    .arg(rutaRespaldo);
             return resultado;
         }
 
@@ -88,12 +154,12 @@ namespace
         {
             resultado.detalle =
                 QStringLiteral("El esquema de «%1» no corresponde al esperado: declara la versión"
-                               " %2 y esta aplicación espera la versión %3. No se migra ni se"
-                               " modifican los datos; cree una base nueva (se respalda la actual):"
-                               " restaurar un respaldo de la versión anterior volverá a fallar.")
+                               " %2 y esta aplicación espera la versión %3 (o la migrable %4)."
+                               " No se modifica nada; cree una base nueva (se respalda la actual).")
                     .arg(ruta)
                     .arg(versionArchivo)
-                    .arg(versionEsperada);
+                    .arg(versionEsperada)
+                    .arg(versionMigrable);
         }
 
         return resultado;
@@ -121,6 +187,7 @@ namespace AperturaBaseDatos
 
         // Resolver las dependencias no inyectadas con los valores de producción.
         const int versionEsperada = opciones.versionEsperada;
+        const int versionMigrable = opciones.versionMigrable;
 
         const std::function<bool(QSqlDatabase&)> crear =
             opciones.crear ? opciones.crear
@@ -128,6 +195,21 @@ namespace AperturaBaseDatos
                                  [](QSqlDatabase& db) -> bool {
                                      return VersionEsquema::crearEsquema(db);
                                  });
+
+        const std::function<bool(QSqlDatabase&, int)> migrar =
+            opciones.migrar ? opciones.migrar
+                            : std::function<bool(QSqlDatabase&, int)>(
+                                  [](QSqlDatabase& db, int versionOrigen) -> bool {
+                                      return VersionEsquema::migrarEsquema(db, versionOrigen);
+                                  });
+
+        const std::function<bool(QSqlDatabase&, const QString&, QString*)> respaldar =
+            opciones.respaldar ? opciones.respaldar
+                               : std::function<bool(QSqlDatabase&, const QString&, QString*)>(
+                                     [](QSqlDatabase& db, const QString& rutaRespaldo,
+                                        QString* error) -> bool {
+                                         return Respaldo::crearRespaldo(db, rutaRespaldo, error);
+                                     });
 
         const std::function<bool(QSqlDatabase&)> verificar =
             opciones.verificar ? opciones.verificar
@@ -160,7 +242,8 @@ namespace AperturaBaseDatos
             }
             else
             {
-                resultado = procesar(db, ruta, existe, versionEsperada, crear, verificar);
+                resultado = procesar(db, ruta, existe, versionEsperada, versionMigrable,
+                                     crear, migrar, respaldar, verificar);
                 db.close();
             }
 

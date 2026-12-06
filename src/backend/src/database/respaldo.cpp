@@ -68,6 +68,22 @@ QString Respaldo::construirNombreRespaldo(const QString& rutaDb, const QDateTime
         .arg(rutaDb, ahora.toString(QStringLiteral("yyyyMMdd-hhmmss")));
 }
 
+QString Respaldo::rutaRespaldoLibre(const QString& rutaDb, const QDateTime& ahora)
+{
+    const QString base = construirNombreRespaldo(rutaDb, ahora);
+    if (!QFile::exists(base))
+        return base;
+
+    for (int n = 2; n <= 99; ++n)
+    {
+        const QString candidato = QStringLiteral("%1-%2").arg(base).arg(n);
+        if (!QFile::exists(candidato))
+            return candidato;
+    }
+
+    return QString();
+}
+
 bool Respaldo::crearRespaldo(QSqlDatabase& db, const QString& rutaRespaldo, QString* error)
 {
     if (!db.isOpen())

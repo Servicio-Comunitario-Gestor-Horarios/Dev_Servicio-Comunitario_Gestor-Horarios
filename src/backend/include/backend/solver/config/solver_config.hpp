@@ -18,7 +18,10 @@
 
 /* Auxiliares */
 struct MateriaCurso    { int materiaIDx = 0; int horasSemanales = 0; };
-struct MateriaSuplente { int materiaIDx = 0; int peso = 0; };
+struct MateriaSuplente { int materiaIDx = 0; int peso = 0; QString plan; };
+
+/// Asignación titular con ámbito de plan; plan vacío = cualquier plan.
+struct AsignacionMateria { int materiaIDx = 0; QString plan; };
 struct Disponibilidad  { int dia = 0; QVector<int> slot; };
 
 /// Preferencia horaria del docente ya PROYECTADA sobre la rejilla (spec 013, RF-2).
@@ -58,6 +61,9 @@ struct ProfesorSolverConfig {
     QVector<int> materias_asignadas;
     QVector<MateriaSuplente> materias_suplente;
     QVector<Disponibilidad> disponibilidad;
+    /// Asignaciones titulares limitadas a un plan (campo al final para no romper las
+    /// inicializaciones agregadas existentes; vacío = todas globales).
+    QVector<AsignacionMateria> materias_asignadas_plan;
 };
 
 struct MateriaSolverConfig {

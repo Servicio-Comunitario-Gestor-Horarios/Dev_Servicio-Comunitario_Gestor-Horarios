@@ -48,13 +48,86 @@ QStringList diasPlanificados(int numDias)
     return dias;
 }
 
-QStringList nombresDe(const QVector<MateriaAsignadaDTO>& materias)
+QString etiquetaMateria(const QString& nombre, const QString& plan)
 {
-    QStringList nombres;
+    return plan.trimmed().isEmpty()
+               ? nombre
+               : QStringLiteral("%1 — %2").arg(nombre, plan.trimmed());
+}
+
+QString etiquetaMateria(const MateriaAsignadaDTO& materia)
+{
+    return etiquetaMateria(materia.nombre, materia.plan);
+}
+
+QStringList etiquetasDe(const QVector<MateriaAsignadaDTO>& materias)
+{
+    QStringList etiquetas;
     for (const MateriaAsignadaDTO& materia : materias)
-        nombres << materia.nombre;
-    nombres.sort(Qt::CaseInsensitive);
-    return nombres;
+        etiquetas << etiquetaMateria(materia);
+    etiquetas.sort(Qt::CaseInsensitive);
+    return etiquetas;
+}
+
+/// Opciones de materia para el selector: la materia global y una entrada por
+/// plan en el que participa. Devuelve las etiquetas y llena `mapa`.
+void conservarSeleccionadas(const QStringList& etiquetas,
+                            const QHash<QString, MateriaAsignadaDTO>& previas,
+                            QHash<QString, MateriaAsignadaDTO>& actuales)
+{
+    for (const QString& etiqueta : etiquetas) {
+        if (!actuales.contains(etiqueta) && previas.contains(etiqueta))
+            actuales.insert(etiqueta, previas.value(etiqueta));
+    }
+}
+
+QStringList opcionesMaterias(NucleoDatos* nucleo,
+                             QHash<QString, MateriaAsignadaDTO>& mapa)
+{
+    mapa.clear();
+    if (!nucleo)
+        return {};
+
+    QHash<int, QString> nombres;
+    const auto materias = nucleo->listarMaterias();
+    if (materias.ok)
+        for (const MateriaDTO& materia : materias.valor)
+            nombres.insert(materia.id, materia.nombre);
+
+    const auto agregar = [&mapa](int id, const QString& nombre, const QString& plan) {
+        if (id <= 0 || nombre.trimmed().isEmpty())
+            return;
+        const QString etiqueta = etiquetaMateria(nombre, plan);
+        if (mapa.contains(etiqueta))
+            return;
+        MateriaAsignadaDTO asignacion;
+        asignacion.id = id;
+        asignacion.nombre = nombre.trimmed();
+        asignacion.plan = plan.trimmed();
+        mapa.insert(etiqueta, asignacion);
+    };
+
+    // Una entrada global por materia.
+    for (const MateriaDTO& materia : materias.valor)
+        agregar(materia.id, materia.nombre, QString());
+
+    // Una entrada por cada plan que incluya la materia.
+    const auto planes = nucleo->listarPlanes();
+    if (planes.ok) {
+        for (const PlanDTO& plan : planes.valor) {
+            const auto cargas = nucleo->listarCargaDePlan(plan.codigo);
+            if (!cargas.ok)
+                continue;
+            for (const CargaHorariaDTO& carga : cargas.valor)
+                agregar(carga.idMateria,
+                        nombres.value(carga.idMateria, carga.nombreMateria),
+                        plan.codigo);
+        }
+    }
+
+    QStringList etiquetas = mapa.keys();
+    etiquetas.sort(Qt::CaseInsensitive);
+    return etiquetas;
 }
 
 QStringList turnosDelNucleo(NucleoDatos* nucleo)
@@ -563,9 +636,7 @@ void TeacherListWidget::cargarDocentes()
             return item;
         };
 
-        QStringList listaMaterias;
-        for (const MateriaAsignadaDTO& mat : profe.materias)
-            listaMaterias << mat.nombre;
+        const QStringList listaMaterias = etiquetasDe(profe.materias);
         const QString txtMaterias = listaMaterias.isEmpty()
                                         ? QStringLiteral("-")
                                         : listaMaterias.join(QStringLiteral(", "));
@@ -579,11 +650,10 @@ void TeacherListWidget::cargarDocentes()
         m_table->setItem(fila, 4, crearItemCentrado(txtMaterias));
 
         if (!profe.materiasSuplentes.isEmpty()) {
-            QStringList suplentes;
-            for (const MateriaAsignadaDTO& mat : profe.materiasSuplentes)
-                suplentes << mat.nombre;
             m_table->item(fila, 4)->setToolTip(
-                QStringLiteral("Suplente en: %1").arg(suplentes.join(QStringLiteral(", "))));
+                QStringLiteral("Suplente en: %1")
+                    .arg(etiquetasDe(profe.materiasSuplentes)
+                             .join(QStringLiteral(", "))));
         }
 
         auto* panelAcciones = new QWidget();
@@ -742,8 +812,15 @@ void TeacherListWidget::cargarDocenteActual()
             ++it;
     }
 
-    m_titulares = nombresDe(profe.materias);
-    m_suplentes = nombresDe(profe.materiasSuplentes);
+    m_titulares = etiquetasDe(profe.materias);
+    m_suplentes = etiquetasDe(profe.materiasSuplentes);
+
+    // Opciones visibles (materia global + materia por plan) y mapa para guardar.
+    opcionesMaterias(m_nucleo, m_opcionesMaterias);
+    for (const MateriaAsignadaDTO& materia : profe.materias)
+        m_opcionesMaterias.insert(etiquetaMateria(materia), materia);
+    for (const MateriaAsignadaDTO& materia : profe.materiasSuplentes)
+        m_opcionesMaterias.insert(etiquetaMateria(materia), materia);
 
     m_noDisponibleOriginal = m_noDisponible;
     m_preferidasOriginal = m_preferidas;
@@ -1017,21 +1094,15 @@ void TeacherListWidget::gestionarTitulares()
     if (!m_nucleo || m_cedulaActual.isEmpty())
         return;
 
-    const auto materias = m_nucleo->listarMaterias();
-    if (!materias.ok) {
-        QMessageBox::warning(this, QStringLiteral("Error BD"), materias.mensajeError);
-        return;
-    }
-
-    QStringList disponibles;
-    for (const MateriaDTO& materia : materias.valor)
-        disponibles << materia.nombre;
-    disponibles.sort(Qt::CaseInsensitive);
+    const QHash<QString, MateriaAsignadaDTO> previas = m_opcionesMaterias;
+    const QStringList disponibles = opcionesMaterias(m_nucleo, m_opcionesMaterias);
+    conservarSeleccionadas(m_titulares + m_suplentes, previas, m_opcionesMaterias);
 
     SelectorMateriasDialog dialogo(
         disponibles, m_titulares, this, QStringLiteral("Materias que dicta"),
         QStringLiteral("Marca las materias que este docente imparte como titular. "
-                       "Al marcarlas aquí se quitan de la lista de suplentes."));
+                       "«Materia — plan» limita la cualificación a ese plan; sin sufijo, "
+                       "vale para cualquier plan. Al marcarlas aquí se quitan de suplentes."));
     if (dialogo.exec() != QDialog::Accepted)
         return;
 
@@ -1061,21 +1132,15 @@ void TeacherListWidget::gestionarSuplentes()
     if (!m_nucleo || m_cedulaActual.isEmpty())
         return;
 
-    const auto materias = m_nucleo->listarMaterias();
-    if (!materias.ok) {
-        QMessageBox::warning(this, QStringLiteral("Error BD"), materias.mensajeError);
-        return;
-    }
-
-    QStringList disponibles;
-    for (const MateriaDTO& materia : materias.valor)
-        disponibles << materia.nombre;
-    disponibles.sort(Qt::CaseInsensitive);
+    const QHash<QString, MateriaAsignadaDTO> previas = m_opcionesMaterias;
+    const QStringList disponibles = opcionesMaterias(m_nucleo, m_opcionesMaterias);
+    conservarSeleccionadas(m_titulares + m_suplentes, previas, m_opcionesMaterias);
 
     SelectorMateriasDialog dialogo(
         disponibles, m_suplentes, this, QStringLiteral("Materias suplentes"),
         QStringLiteral("Marca las materias en las que este docente puede actuar como suplente. "
-                       "Al marcarlas aquí se quitan de la lista de titulares."));
+                       "«Materia — plan» limita la suplencia a ese plan; sin sufijo, vale para "
+                       "cualquier plan. Al marcarlas aquí se quitan de titulares."));
     if (dialogo.exec() != QDialog::Accepted)
         return;
 
@@ -1113,26 +1178,21 @@ void TeacherListWidget::guardarCambios()
         return;
     }
 
-    const auto materias = m_nucleo->listarMaterias();
-    if (!materias.ok) {
-        QMessageBox::warning(this, QStringLiteral("Error BD"), materias.mensajeError);
-        return;
-    }
+    if (m_opcionesMaterias.isEmpty())
+        opcionesMaterias(m_nucleo, m_opcionesMaterias);
 
-    QHash<QString, int> ids;
-    for (const MateriaDTO& materia : materias.valor)
-        ids.insert(materia.nombre, materia.id);
-
-    QVector<int> titulares;
-    QVector<int> suplentes;
-    for (const QString& nombre : m_titulares) {
-        if (ids.contains(nombre))
-            titulares.append(ids.value(nombre));
-    }
-    for (const QString& nombre : m_suplentes) {
-        if (ids.contains(nombre))
-            suplentes.append(ids.value(nombre));
-    }
+    QVector<MateriaAsignadaDTO> titulares;
+    QVector<MateriaAsignadaDTO> suplentes;
+    const auto agregarAsignacion = [this](const QString& etiqueta,
+                                          QVector<MateriaAsignadaDTO>& destino) {
+        const auto it = m_opcionesMaterias.constFind(etiqueta);
+        if (it != m_opcionesMaterias.constEnd())
+            destino.append(it.value());
+    };
+    for (const QString& etiqueta : m_titulares)
+        agregarAsignacion(etiqueta, titulares);
+    for (const QString& etiqueta : m_suplentes)
+        agregarAsignacion(etiqueta, suplentes);
 
     // Disponibilidad: todos los bloques verdes, fusionando bloques contiguos por día.
     QVector<FranjaHoraria> disponibilidad;

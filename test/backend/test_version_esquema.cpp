@@ -170,9 +170,9 @@ private:
 
 private slots:
 
-    void versionActual_esOcho()
+    void versionActual_esNueve()
     {
-        QCOMPARE(VersionEsquema::VERSION_ESQUEMA_ACTUAL, 8);
+        QCOMPARE(VersionEsquema::VERSION_ESQUEMA_ACTUAL, 9);
     }
 
     // ─── decidirApertura ────────────────────────────────────────────────────
@@ -196,9 +196,16 @@ private slots:
                  EstadoApertura::FalloEsquema);
     }
 
-    void decidirApertura_versionAnterior_debeFallarEsquema()
+    void decidirApertura_versionMigrable_debeMigrar()
     {
-        // La 011 sube la marca a 4: una base v3 (sin `ConfiguracionHoraria`) no se migra.
+        QCOMPARE(VersionEsquema::decidirApertura(true, VersionEsquema::VERSION_ESQUEMA_MIGRABLE,
+                                                 VersionEsquema::VERSION_ESQUEMA_ACTUAL),
+                 EstadoApertura::Migrar);
+    }
+
+    void decidirApertura_versionAnteriorNoMigrable_debeFallarEsquema()
+    {
+        // Una base v3 (sin `ConfiguracionHoraria`) no se migra.
         QCOMPARE(VersionEsquema::decidirApertura(true, 3, VersionEsquema::VERSION_ESQUEMA_ACTUAL),
                  EstadoApertura::FalloEsquema);
     }
@@ -256,6 +263,49 @@ private slots:
         QVERIFY(filas.contains(QStringList{"Laboratorio", "laboratorio"}));
         QVERIFY(filas.contains(QStringList{"Cancha", "cancha"}));
 
+        cerrarBase(db);
+    }
+
+    void migrarV8aV9_conservaAsignacionesComoCualquierPlan()
+    {
+        QSqlDatabase db = abrirBaseEnMemoria();
+        QVERIFY(VersionEsquema::crearEsquema(db));
+
+        QSqlQuery datos(db);
+        QVERIFY(datos.exec(QStringLiteral(
+            "INSERT INTO Profesores (id, nombre, email) "
+            "VALUES ('P1', 'Ana', 'ana@test.com')")));
+        QVERIFY(datos.exec(QStringLiteral(
+            "INSERT INTO Materias (nombre, id_tipo_aula) "
+            "SELECT 'Matemática', id FROM TiposAula WHERE clave = 'aula de estudio'")));
+
+        // Reconstruye la forma v8 de las tablas de asignación y borra la suplente.
+        QVERIFY(datos.exec(QStringLiteral("DROP TABLE Profesor_Materia")));
+        QVERIFY(datos.exec(QStringLiteral(
+            "CREATE TABLE Profesor_Materia ("
+            "id_Profesor TEXT NOT NULL REFERENCES Profesores(id),"
+            "id_Materia INTEGER NOT NULL REFERENCES Materias(id),"
+            "PRIMARY KEY (id_Profesor, id_Materia))")));
+        QVERIFY(datos.exec(QStringLiteral(
+            "INSERT INTO Profesor_Materia (id_Profesor, id_Materia) VALUES ('P1', 1)")));
+        QVERIFY(datos.exec(QStringLiteral("DROP TABLE Profesor_Materia_Suplente")));
+        QVERIFY(VersionEsquema::fijarVersionEsquema(db, 8));
+
+        QVERIFY(VersionEsquema::migrarEsquema(db, 8));
+        QCOMPARE(VersionEsquema::leerVersionEsquema(db),
+                 VersionEsquema::VERSION_ESQUEMA_ACTUAL);
+        QVERIFY(VersionEsquema::esquemaEsperado(db));
+
+        QSqlQuery asignacion(db);
+        QVERIFY(asignacion.exec(QStringLiteral(
+            "SELECT id_Profesor, id_Materia, codigo_PlanEstudio FROM Profesor_Materia")));
+        QVERIFY(asignacion.next());
+        QCOMPARE(asignacion.value(0).toString(), QStringLiteral("P1"));
+        QCOMPARE(asignacion.value(1).toInt(), 1);
+        QCOMPARE(asignacion.value(2).toString(), QString());
+        QVERIFY(!asignacion.next());
+
+        QVERIFY(tablaExiste(db, QStringLiteral("Profesor_Materia_Suplente")));
         cerrarBase(db);
     }
 
@@ -605,6 +655,13 @@ private slots:
         // La referencia de tipo es obligatoria en aulas y materias.
         QVERIFY(columnaExiste(db, QStringLiteral("Aulas"), QStringLiteral("id_tipo_aula")));
         QVERIFY(columnaExiste(db, QStringLiteral("Materias"), QStringLiteral("id_tipo_aula")));
+
+        // La cualificación docente-materia incluye el ámbito de plan.
+        QVERIFY(columnaExiste(db, QStringLiteral("Profesor_Materia"),
+                               QStringLiteral("codigo_PlanEstudio")));
+        QVERIFY(tablaExiste(db, QStringLiteral("Profesor_Materia_Suplente")));
+        QVERIFY(columnaExiste(db, QStringLiteral("Profesor_Materia_Suplente"),
+                               QStringLiteral("codigo_PlanEstudio")));
 
         cerrarBase(db);
     }
@@ -1022,7 +1079,7 @@ private slots:
         // Cambiar el DDL sin subir la versión vuelve a romper las bases de los
         // usuarios: la marca ya no las distingue y solo el catálogo las rechaza.
         // Las entradas 2–5 son históricas: se calcularon con el resumen de solo tablas.
-        // Este test solo compara la entrada de VERSION_ESQUEMA_ACTUAL (v8), calculada con
+        // Este test solo compara la entrada de VERSION_ESQUEMA_ACTUAL (v9), calculada con
         // tablas, índices y disparadores.
         static const struct { int version; const char* huella; } HUELLAS_CONOCIDAS[] = {
             { 2, "b7684333c36458b0529308f9130e2a3b105c4cd4086b5f0e470a26ca917eb882" },
@@ -1036,6 +1093,8 @@ private slots:
             { 7, "73234f800ffe03c0dbc065fd551da4f8e9d1f962d5983874366ebf3493307322" },
             // v8: los tipos básicos se insertan en la base; el DDL no cambia respecto a v7.
             { 8, "73234f800ffe03c0dbc065fd551da4f8e9d1f962d5983874366ebf3493307322" },
+            // v9: la asignación docente-materia incluye el ámbito de plan.
+            { 9, "e31538854202d03e87d9958d356396f25596d4550aa84f545b90499b1b45b93c" },
         };
 
         QSqlDatabase db = abrirBaseEnMemoria();

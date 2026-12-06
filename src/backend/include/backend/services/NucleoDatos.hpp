@@ -62,8 +62,8 @@ public:
     bool guardarFichaDocente(const QString& idProfesor,
                              const QVector<FranjaHoraria>& disponibilidad,
                              const QVector<PreferenciaDTO>& preferencias,
-                             const QVector<int>& materiasTitulares,
-                             const QVector<int>& materiasSuplentes,
+                             const QVector<MateriaAsignadaDTO>& materiasTitulares,
+                             const QVector<MateriaAsignadaDTO>& materiasSuplentes,
                              QString* error = nullptr);
 
     // ─── Aulas ────────────────────────────────────────────────────────────

@@ -138,10 +138,29 @@ int capacidadDelTipo(const SolverConfig& config, const QString& clave) {
            * aforoDelTipo(clave);
 }
 
-bool docenteOptaPorMateria(const ProfesorSolverConfig& prof, int materiaIDx) {
+namespace
+{
+    bool planCompatible(const QString& planAsignado, const QString& planCurso)
+    {
+        return planAsignado.isEmpty() || planAsignado == planCurso;
+    }
+} // namespace
+
+bool docenteEsTitular(const ProfesorSolverConfig& prof, const QString& planCurso,
+                      int materiaIDx) {
     if (prof.materias_asignadas.contains(materiaIDx)) return true;
+    for (const AsignacionMateria& a : prof.materias_asignadas_plan)
+        if (a.materiaIDx == materiaIDx && planCompatible(a.plan, planCurso))
+            return true;
+    return false;
+}
+
+bool docenteOptaPorMateria(const ProfesorSolverConfig& prof, const QString& planCurso,
+                           int materiaIDx) {
+    if (docenteEsTitular(prof, planCurso, materiaIDx)) return true;
     for (const MateriaSuplente& s : prof.materias_suplente)
-        if (s.materiaIDx == materiaIDx) return true;
+        if (s.materiaIDx == materiaIDx && planCompatible(s.plan, planCurso))
+            return true;
     return false;
 }
 
@@ -166,7 +185,7 @@ QVector<int> slotsDisponibles(const SolverConfig& config, const CursoSolverConfi
 
 bool docenteCandidatoElegible(const SolverConfig& config, const CursoSolverConfig& curso,
                               const ProfesorSolverConfig& prof, int materiaIDx) {
-    if (!docenteOptaPorMateria(prof, materiaIDx)) return false;                 // titular o suplente
+    if (!docenteOptaPorMateria(prof, curso.plan, materiaIDx)) return false;     // titular o suplente
     if (!prof.plan.isEmpty() && prof.plan != curso.plan) return false;          // D7
     if (!prof.anios.isEmpty() && !prof.anios.contains(curso.anio)) return false; // D13
     for (int d = 0; d < config.dimensiones.num_dias; ++d)

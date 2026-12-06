@@ -12,6 +12,9 @@ namespace VersionEsquema
 {
     /// Versión de esquema que espera esta compilación de la aplicación (marca única).
     ///
+    /// v9: la cualificación docente-materia puede limitarse a un plan
+    /// (`Profesor_Materia.codigo_PlanEstudio` y `Profesor_Materia_Suplente`); la
+    /// migración desde v8 conserva las asignaciones existentes como «cualquier plan».
     /// v8: los tres tipos básicos de aula (general, laboratorio y cancha) se crean
     /// con la base, no con el seed, para que estén siempre disponibles.
     /// v7: los eventos admiten la posición 0 («antes de la primera franja», acto
@@ -26,19 +29,31 @@ namespace VersionEsquema
     /// v3: catálogo de tipos de aula con clave normalizada, referencia de tipo
     /// obligatoria en aulas y materias, y eventos del turno con identidad y orden
     /// (se retira el registro de recesos).
-    constexpr int VERSION_ESQUEMA_ACTUAL = 8;
+    constexpr int VERSION_ESQUEMA_ACTUAL = 9;
+
+    /// Última versión desde la que existe una migración conservadora.
+    constexpr int VERSION_ESQUEMA_MIGRABLE = 8;
 
     /// Resultado de decidir qué hacer al abrir una base de datos.
     enum class EstadoApertura
     {
         Crear,         ///< El archivo no existe: crear el esquema único.
         Abrir,         ///< Versión igual a la esperada: abrir sin tocar.
+        Migrar,        ///< Versión migrable: respaldar y aplicar la migración.
         FalloEsquema   ///< Cualquier otra versión (ausente, anterior o posterior).
     };
 
     /// Decide la apertura de forma determinista, sin E/S.
     /// `versionArchivo <= 0` representa una versión ausente/no interpretable.
-    EstadoApertura decidirApertura(bool existe, int versionArchivo, int versionEsperada);
+    EstadoApertura decidirApertura(bool existe, int versionArchivo, int versionEsperada,
+                                   int versionMigrable = VERSION_ESQUEMA_MIGRABLE);
+
+    /// Migra una base desde `versionOrigen` al esquema actual.
+    ///
+    /// Solo admite v8. Abre la transacción, ejecuta `Migracion::migrarV8aV9`,
+    /// comprueba `PRAGMA foreign_key_check` y fija `user_version` en la misma
+    /// transacción. Si algo falla, revierte y deja la base en su versión original.
+    bool migrarEsquema(QSqlDatabase& db, int versionOrigen);
 
     /// Lee `PRAGMA user_version`. Devuelve -1 si no es legible.
     int leerVersionEsquema(QSqlDatabase& db);

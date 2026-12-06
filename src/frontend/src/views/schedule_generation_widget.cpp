@@ -1228,7 +1228,8 @@ void ScheduleGenerationWidget::onCargarPreset()
         for (const MateriaSuplente& suplente : profesor.materias_suplente) {
             const QString nombre = nombresMaterias.value(suplente.materiaIDx);
             if (!nombre.isEmpty())
-                pd.materiasSuplentes << nombre;
+                pd.materiasSuplentes.append(
+                    GeneracionSolver::MateriaSeleccion{nombre, suplente.plan});
         }
         opciones.docentes.insert(profesor.nombre, pd);
     }

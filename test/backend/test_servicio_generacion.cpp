@@ -485,12 +485,12 @@ private slots:
 
     // ─── Preferencias intervinientes en la huella (013, RF-6) ─────────────
 
-    /// RNF-4 (013): sin intervinientes la huella vale EXACTAMENTE lo mismo que antes de la 013
-    /// (golden del algoritmo anterior con el mismo `dominio()` y D = 35).
-    void huellaDatos_sinIntervinientes_conservaElValorDeHoy()
+    /// La huella es determinista para el mismo `dominio()` y D = 35. El valor cambió al
+    /// incorporar el ámbito de plan en las asignaciones docente-materia.
+    void huellaDatos_sinIntervinientes_esDeterminista()
     {
         QCOMPARE(huellaDatos(dominio(), 35, {}),
-                 QStringLiteral("3c50f3abc8e7c294815cb32bf6e80b8837265950341f6a07fbbe576fd0ed1330"));
+                 QStringLiteral("39a35f45f2e4a58f4ee003dac4c25be1939825b1e0fb53e00a42b4473d58c02e"));
     }
 
     /// RF-6: una preferencia interviniente (ya proyectada) cambia la huella; el sentido y las
