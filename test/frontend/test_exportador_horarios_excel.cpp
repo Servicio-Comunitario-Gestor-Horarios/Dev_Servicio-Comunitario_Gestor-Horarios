@@ -191,6 +191,7 @@ private slots:
             entradasEst.value(QStringLiteral("xl/worksheets/sheet2.xml")));
         const QString estilos = QString::fromUtf8(entradasProf.value(QStringLiteral("xl/styles.xml")));
         const QString libroProf = QString::fromUtf8(entradasProf.value(QStringLiteral("xl/workbook.xml")));
+        const QString libroEst = QString::fromUtf8(entradasEst.value(QStringLiteral("xl/workbook.xml")));
 
         QCOMPARE(hojaProf.count(QStringLiteral("HORARIO PARA DOCENTES:")), 1);
         QCOMPARE(hojaProf2.count(QStringLiteral("HORARIO PARA DOCENTES:")), 1);
@@ -234,10 +235,53 @@ private slots:
                  "No deben existir saltos manuales dentro de una hoja");
         QCOMPARE(libroProf.count(QStringLiteral("_xlnm.Print_Area")), 2);
         QCOMPARE(libroProf.count(QStringLiteral("$A$1:$G")), 2);
-        QVERIFY2(libroProf.contains(QStringLiteral("Horario Docente 1")),
-                 "Falta la primera hoja del libro");
-        QVERIFY2(libroProf.contains(QStringLiteral("Horario Docente 2")),
-                 "Falta la segunda hoja del libro");
+        QVERIFY2(libroProf.contains(QStringLiteral("name=\"Ana\"")),
+                 "Falta la hoja del primer docente");
+        QVERIFY2(libroProf.contains(QStringLiteral("name=\"Luis\"")),
+                 "Falta la hoja del segundo docente");
+        QVERIFY2(libroEst.contains(QStringLiteral("name=\"1° A\"")),
+                 "Falta la hoja del primer curso");
+        QVERIFY2(libroEst.contains(QStringLiteral("name=\"1° B\"")),
+                 "Falta la hoja del segundo curso");
+    }
+
+    void nombresDeHojaUnicosYSaneados()
+    {
+        QJsonObject doc = documento();
+        QJsonArray teachers = doc.value(QStringLiteral("teachers")).toArray();
+        for (int i = 0; i < teachers.size(); ++i) {
+            QJsonObject t = teachers.at(i).toObject();
+            t.insert(QStringLiteral("name"), QStringLiteral("Ana/B"));
+            teachers[i] = t;
+        }
+        doc.insert(QStringLiteral("teachers"), teachers);
+
+        const auto entradas = entradasZip(
+            ExportadorHorariosExcel::construirLibroProfesores(doc));
+        const QString libro =
+            QString::fromUtf8(entradas.value(QStringLiteral("xl/workbook.xml")));
+        QVERIFY2(libro.contains(QStringLiteral("name=\"Ana-B\"")),
+                 qPrintable(libro));
+        QVERIFY2(libro.contains(QStringLiteral("name=\"Ana-B (2)\"")),
+                 qPrintable(libro));
+    }
+
+    void nombresDeHojaLargosSeRecortan()
+    {
+        QJsonObject doc = documento();
+        const QString largo = QString(40, QLatin1Char('X'));
+        QJsonArray teachers = doc.value(QStringLiteral("teachers")).toArray();
+        QJsonObject t = teachers.at(0).toObject();
+        t.insert(QStringLiteral("name"), largo);
+        teachers[0] = t;
+        doc.insert(QStringLiteral("teachers"), teachers);
+
+        const auto entradas = entradasZip(
+            ExportadorHorariosExcel::construirLibroProfesores(doc));
+        const QString libro =
+            QString::fromUtf8(entradas.value(QStringLiteral("xl/workbook.xml")));
+        QVERIFY2(libro.contains(QStringLiteral("name=\"%1\"").arg(largo.left(31))),
+                 qPrintable(libro));
     }
 
     void escribeDosArchivosEnLaCarpetaElegida()

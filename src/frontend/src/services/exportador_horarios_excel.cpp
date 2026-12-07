@@ -14,6 +14,7 @@
 #include <QHash>
 #include <QList>
 #include <QMap>
+#include <QRegularExpression>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -512,8 +513,40 @@ QByteArray comprimirSinCompresion(const QList<EntradaZip>& entradas)
     return salida;
 }
 
+/// Sanea el nombre de una hoja para Excel: quita caracteres no permitidos, recorta a 31
+/// y evita nombres vacíos. La unicidad se resuelve en `nombreHojaUnico`.
+QString sanearNombreHoja(QString base)
+{
+    base = base.simplified();
+    static const QRegularExpression invalidos(QStringLiteral(R"([:\\/?*\[\]])"));
+    base.replace(invalidos, QStringLiteral("-"));
+    while (base.startsWith(QLatin1Char('\'')))
+        base.remove(0, 1);
+    while (base.endsWith(QLatin1Char('\'')))
+        base.chop(1);
+    base = base.trimmed();
+    return base.left(31);
+}
+
+QString nombreHojaUnico(const QString& base, QSet<QString>& usados)
+{
+    QString limpio = sanearNombreHoja(base);
+    if (limpio.isEmpty())
+        limpio = QStringLiteral("Hoja");
+
+    QString candidato = limpio;
+    int numero = 2;
+    while (usados.contains(candidato.toCaseFolded())) {
+        const QString sufijo = QStringLiteral(" (%1)").arg(numero++);
+        candidato = limpio.left(qMax(1, 31 - sufijo.size())) + sufijo;
+    }
+    usados.insert(candidato.toCaseFolded());
+    return candidato;
+}
+
 QByteArray construirLibro(const QJsonObject& datos, const QString& nombreBase,
-                          const QVector<ConstructorHoja>& hojas)
+                          const QVector<ConstructorHoja>& hojas,
+                          const QStringList& nombresHojas = {})
 {
     QVector<ConstructorHoja> libros = hojas;
     if (libros.isEmpty())
@@ -521,8 +554,12 @@ QByteArray construirLibro(const QJsonObject& datos, const QString& nombreBase,
 
     QStringList nombres;
     QVector<int> ultimasFilas;
+    QSet<QString> usados;
     for (int i = 0; i < libros.size(); ++i) {
-        nombres.append(QStringLiteral("%1 %2").arg(nombreBase).arg(i + 1).left(31));
+        QString base = nombresHojas.value(i).trimmed();
+        if (base.isEmpty())
+            base = QStringLiteral("%1 %2").arg(nombreBase).arg(i + 1);
+        nombres.append(nombreHojaUnico(base, usados));
         ultimasFilas.append(libros.at(i).ultimaFila());
     }
 
@@ -857,6 +894,7 @@ QByteArray construirLibroProfesores(const QJsonObject& datos, QString* error)
 {
     if (error) error->clear();
     QVector<ConstructorHoja> hojas;
+    QStringList nombresHojas;
     const QJsonArray profesores = datos.value(QStringLiteral("teachers")).toArray();
     const ScheduleModel::GridSpec g = ScheduleModel::parseGrid(datos);
 
@@ -870,6 +908,7 @@ QByteArray construirLibroProfesores(const QJsonObject& datos, QString* error)
             ScheduleModel::rowsFor(datos, ref);
         const QString nombre = textoNoVacio(t.value(QStringLiteral("name")).toString(),
                                             QStringLiteral("SIN NOMBRE"));
+        nombresHojas.append(nombre);
 
         hoja.ponerTexto(fila, 1, QStringLiteral("NACIONAL ROBERT SERRA – OD-19090701"), kTitulo);
         hoja.combinar(fila, 1, fila, kColumnas);
@@ -901,13 +940,14 @@ QByteArray construirLibroProfesores(const QJsonObject& datos, QString* error)
         hojas.append(hoja);
     }
 
-    return construirLibro(datos, QStringLiteral("Horario Docente"), hojas);
+    return construirLibro(datos, QStringLiteral("Horario Docente"), hojas, nombresHojas);
 }
 
 QByteArray construirLibroEstudiantes(const QJsonObject& datos, QString* error)
 {
     if (error) error->clear();
     QVector<ConstructorHoja> hojas;
+    QStringList nombresHojas;
     const QJsonArray years = datos.value(QStringLiteral("years")).toArray();
     const ScheduleModel::GridSpec g = ScheduleModel::parseGrid(datos);
 
@@ -944,6 +984,7 @@ QByteArray construirLibroEstudiantes(const QJsonObject& datos, QString* error)
         ConstructorHoja hoja;
         int fila = 1;
         const Pendiente& p = pendientes.at(i);
+        nombresHojas.append(QStringLiteral("%1 %2").arg(p.anio, p.seccion).trimmed());
         const QVector<ScheduleModel::RowDef> filas = ScheduleModel::rowsFor(datos, p.ref);
 
         hoja.ponerTexto(fila, 1, QStringLiteral("LICEO NACIONAL ROBERT SERRA – OD-19090701"),
@@ -980,7 +1021,7 @@ QByteArray construirLibroEstudiantes(const QJsonObject& datos, QString* error)
         hojas.append(hoja);
     }
 
-    return construirLibro(datos, QStringLiteral("Horario Estudiantes"), hojas);
+    return construirLibro(datos, QStringLiteral("Horario Estudiantes"), hojas, nombresHojas);
 }
 
 bool escribirArchivo(const QString& ruta, const QByteArray& contenido, QString* error)
