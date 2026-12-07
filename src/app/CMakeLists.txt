@@ -32,9 +32,18 @@ set_project_warnings(app_core)
 # siempre para que `test_instancia_unica` siga teniendo su target.
 if(BUILD_FRONTEND)
 
-	add_executable(gestor-horarios)
+	# WIN32: la app es de interfaz gráfica; así Windows no abre una consola al
+	# arrancar (ni para el proceso hijo `--backend`). El CLI sigue disponible en
+	# `gestor-horarios-consola`.
+	add_executable(gestor-horarios WIN32)
 
 	set_target_properties(gestor-horarios PROPERTIES AUTOMOC ON)
+
+	# Punto de entrada WinMain de Qt (redirige a `main`). En Qt6 no se enlaza solo
+	# cuando se usa `add_executable` en lugar de `qt_add_executable`.
+	if(TARGET Qt6::EntryPoint)
+		target_link_libraries(gestor-horarios PRIVATE Qt6::EntryPoint)
+	endif()
 
 	target_sources(gestor-horarios PRIVATE
 					main.cpp
