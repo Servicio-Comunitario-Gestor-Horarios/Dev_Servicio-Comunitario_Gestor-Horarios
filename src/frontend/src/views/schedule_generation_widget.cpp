@@ -929,9 +929,12 @@ void ScheduleGenerationWidget::poblarDocentes()
         itemNombre->setFlags(itemNombre->flags() & ~Qt::ItemIsEditable);
         m_tablaDocentes->setItem(fila, 0, itemNombre);
 
-        const int porDefecto = qMax(1, docente.materias.size() * 2);
-        m_tablaDocentes->setCellWidget(fila, 1, crearSpin(m_tablaDocentes, 1, 80, porDefecto));
-        m_tablaDocentes->setCellWidget(fila, 2, crearSpin(m_tablaDocentes, 1, 80, porDefecto));
+        // Tope semanal por defecto del centro: 36 horas requeridas y 36 en aula.
+        constexpr int kHorasPorDefecto = 36;
+        m_tablaDocentes->setCellWidget(
+            fila, 1, crearSpin(m_tablaDocentes, 1, 80, kHorasPorDefecto));
+        m_tablaDocentes->setCellWidget(
+            fila, 2, crearSpin(m_tablaDocentes, 1, 80, kHorasPorDefecto));
 
         auto* comboTurno = crearCombo(m_tablaDocentes, turnos, preferencia.turno);
         m_tablaDocentes->setCellWidget(fila, 3, comboTurno);

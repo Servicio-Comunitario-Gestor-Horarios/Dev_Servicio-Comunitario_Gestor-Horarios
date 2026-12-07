@@ -188,9 +188,6 @@ Composicion construirEntrada(const NucleoDatos& nucleo, const OpcionesUI& opcion
                                .arg(codigo, plan.mensajeError);
     }
 
-    // Horas sugeridas por docente (para valores por defecto válidos).
-    const QMap<QString, int> sugeridas = horasSugeridasPorDocente(nucleo, opciones.cursos);
-
     // ── Preset del solver (lo que no es entidad) ──────────────────────────
     SolverConfig preset;
     preset.version = opciones.version;
@@ -229,10 +226,11 @@ Composicion construirEntrada(const NucleoDatos& nucleo, const OpcionesUI& opcion
         p.nombre = d.nombre;
 
         const ParametrosDocente pd = opciones.docentes.value(d.nombre);
-        const int sugerido = sugeridas.value(d.nombre, 0);
-        int requeridas = pd.horasRequeridas > 0 ? pd.horasRequeridas
-                                                : (sugerido > 0 ? sugerido : 1);
-        int enAula = pd.horasAula > 0 ? pd.horasAula : requeridas;
+        // Base del centro: 36 horas requeridas y 36 en aula cuando el preset no
+        // las declara. La vista puede ajustarlas o recalcularlas por plan.
+        constexpr int kHorasPorDefecto = 36;
+        int requeridas = pd.horasRequeridas > 0 ? pd.horasRequeridas : kHorasPorDefecto;
+        int enAula = pd.horasAula > 0 ? pd.horasAula : kHorasPorDefecto;
         if (enAula > requeridas) enAula = requeridas;
 
         p.horas_requeridas = requeridas;

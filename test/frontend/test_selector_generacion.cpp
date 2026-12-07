@@ -18,6 +18,7 @@
 #include <QPalette>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QSpinBox>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QTableWidget>
@@ -262,6 +263,14 @@ private slots:
 
             // La tabla solo lleva las columnas de configuración del docente.
             QCOMPARE(tablaDocentes->columnCount(), 6);
+
+            // Horas por defecto del centro: 36 requeridas y 36 en aula.
+            auto* horasRequeridas =
+                qobject_cast<QSpinBox*>(tablaDocentes->cellWidget(0, 1));
+            auto* horasAula = qobject_cast<QSpinBox*>(tablaDocentes->cellWidget(0, 2));
+            QVERIFY(horasRequeridas && horasAula);
+            QCOMPARE(horasRequeridas->value(), 36);
+            QCOMPARE(horasAula->value(), 36);
 
             // Materias suplentes: ya no forman parte de la tabla de docentes.
             QVERIFY(!tablaDocentes->cellWidget(0, 7));
