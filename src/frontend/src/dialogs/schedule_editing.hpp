@@ -17,12 +17,15 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QMap>
 #include <QSet>
 #include <QString>
 #include <QTime>
 #include <QVector>
 
 #include "backend/data/franja_horaria.hpp"
+#include "common/aforo_aula.hpp"
+#include "common/tipo_general.hpp"
 #include "schedule_model.hpp"
 
 namespace ScheduleEditing {
@@ -153,6 +156,15 @@ inline const AulaCatalogo* aulaDe(const Catalogos& c, const QString& nombre)
     return nullptr;
 }
 
+/// Aforo simultáneo del aula: cancha 2, resto 1 (misma regla que el solver).
+inline int aforoDeAula(const Catalogos& c, const QString& nombre)
+{
+    const AulaCatalogo* a = aulaDe(c, nombre);
+    if (!a)
+        return 1;
+    return aforo_aula::aforoDeClave(tipo_general::claveNormalizada(a->tipoAula));
+}
+
 inline bool franjaCubre(const FranjaHoraria& f, int dia, const QTime& inicio,
                         const QTime& fin)
 {
@@ -259,6 +271,23 @@ inline QVector<Conflicto> validar(const QJsonObject& root, const Plan& plan,
     // Docente y aula: se comparan contra las demás secciones. Las secciones
     // son la fuente canónica y cada clase aparece una sola vez.
     QSet<QString> vistos;
+    QMap<int, QStringList> seccionesPorSlot;
+    const int aforoAula = aforoDeAula(catalogos, plan.despues.aula);
+    if (!plan.despues.aula.isEmpty()) {
+        for (const ScheduleModel::Ref& otra : ScheduleModel::allRefs(root)) {
+            if (otra.kind != ScheduleModel::OwnerKind::Section) continue;
+            if (otra.name == plan.seccion) continue;
+            const QJsonObject schedOtra = ScheduleModel::scheduleOf(root, otra);
+            for (int i = 0; i < plan.largo; ++i) {
+                const int slot = plan.franja + i;
+                const ScheduleModel::Block b =
+                    ScheduleModel::getBlock(schedOtra, plan.dia, slot);
+                if (!b.isEmpty() && b.aula == plan.despues.aula)
+                    seccionesPorSlot[slot] << otra.name;
+            }
+        }
+    }
+
     for (const ScheduleModel::Ref& otra : ScheduleModel::allRefs(root)) {
         if (otra.kind != ScheduleModel::OwnerKind::Section) continue;
         if (otra.name == plan.seccion) continue;
@@ -293,30 +322,34 @@ inline QVector<Conflicto> validar(const QJsonObject& root, const Plan& plan,
                     agregarUnico(out, c);
                 }
             }
-
-            if (!plan.despues.aula.isEmpty() && b.aula == plan.despues.aula) {
-                const QString clave = QStringLiteral("A|%1|%2|%3|%4")
-                                          .arg(otra.name)
-                                          .arg(plan.dia)
-                                          .arg(slot)
-                                          .arg(b.materia);
-                if (!vistos.contains(clave)) {
-                    vistos.insert(clave);
-                    Conflicto c;
-                    c.tipo = TipoConflicto::AulaOcupada;
-                    c.seccion = otra.name;
-                    c.dia = plan.dia;
-                    c.franja = slot;
-                    c.bloque = b;
-                    c.mensaje = QStringLiteral(
-                                    "El aula «%1» está ocupada por «%2» de «%3» el "
-                                    "%4, %5.")
-                                    .arg(plan.despues.aula, b.materia, otra.name,
-                                         nombreDia(plan.dia), franja);
-                    agregarUnico(out, c);
-                }
-            }
         }
+    }
+
+    // Aula: la clase nueva ocupa una plaza más. Solo es conflicto si se supera el aforo
+    // del tipo (cancha 2, resto 1).
+    for (auto it = seccionesPorSlot.constBegin(); it != seccionesPorSlot.constEnd(); ++it) {
+        QStringList secciones = it.value();
+        if (!secciones.contains(plan.seccion))
+            secciones << plan.seccion;
+        if (secciones.size() <= aforoAula)
+            continue;
+
+        const int slot = it.key();
+        Conflicto c;
+        c.tipo = TipoConflicto::AulaOcupada;
+        c.seccion = plan.seccion;
+        c.dia = plan.dia;
+        c.franja = slot;
+        c.bloque = plan.despues;
+        c.mensaje = QStringLiteral("El aula «%1» tiene %2 clases simultáneas (%3) el %4, "
+                                   "%5; su aforo es %6.")
+                        .arg(plan.despues.aula)
+                        .arg(secciones.size())
+                        .arg(secciones.join(QStringLiteral(", ")))
+                        .arg(nombreDia(plan.dia))
+                        .arg(etiquetaDeFranja(root, ref, slot))
+                        .arg(aforoAula);
+        agregarUnico(out, c);
     }
 
     // Disponibilidad del docente.
@@ -492,6 +525,8 @@ inline QVector<Conflicto> conflictosGlobales(const QJsonObject& root,
     }
 
     QVector<Conflicto> out;
+    QMap<QString, QVector<Entrada>> porAula;
+
     for (int i = 0; i < entradas.size(); ++i) {
         const Entrada& a = entradas.at(i);
         for (int j = i + 1; j < entradas.size(); ++j) {
@@ -500,37 +535,75 @@ inline QVector<Conflicto> conflictosGlobales(const QJsonObject& root,
 
             const bool mismoDocente = !a.bloque.profesor.isEmpty()
                                    && a.bloque.profesor == b.bloque.profesor;
-            const bool mismaAula = !a.bloque.aula.isEmpty()
-                                && a.bloque.aula == b.bloque.aula;
-            if (!mismoDocente && !mismaAula) continue;
+            if (mismoDocente) {
+                Conflicto ca;
+                ca.tipo = TipoConflicto::DocenteOcupado;
+                ca.seccion = a.seccion;
+                ca.dia = a.dia;
+                ca.franja = a.slot;
+                ca.bloque = a.bloque;
+                ca.mensaje = QStringLiteral("El docente «%1» está en «%2» y «%3» el %4.")
+                                 .arg(a.bloque.profesor, a.seccion, b.seccion,
+                                      nombreDia(a.dia));
+                agregarUnico(out, ca);
 
-            Conflicto ca;
-            ca.tipo = mismoDocente ? TipoConflicto::DocenteOcupado
-                                   : TipoConflicto::AulaOcupada;
-            ca.seccion = a.seccion;
-            ca.dia = a.dia;
-            ca.franja = a.slot;
-            ca.bloque = a.bloque;
-            ca.mensaje = mismoDocente
-                             ? QStringLiteral("El docente «%1» está en «%2» y «%3» el %4.")
-                                   .arg(a.bloque.profesor, a.seccion, b.seccion,
-                                        nombreDia(a.dia))
-                             : QStringLiteral("El aula «%1» está en «%2» y «%3» el %4.")
-                                   .arg(a.bloque.aula, a.seccion, b.seccion,
-                                        nombreDia(a.dia));
-            agregarUnico(out, ca);
+                Conflicto cb = ca;
+                cb.seccion = b.seccion;
+                cb.bloque = b.bloque;
+                cb.mensaje = QStringLiteral("El docente «%1» está en «%2» y «%3» el %4.")
+                                 .arg(b.bloque.profesor, b.seccion, a.seccion,
+                                      nombreDia(b.dia));
+                agregarUnico(out, cb);
+            }
+        }
 
-            Conflicto cb = ca;
-            cb.seccion = b.seccion;
-            cb.bloque = b.bloque;
-            cb.mensaje = mismoDocente
-                             ? QStringLiteral("El docente «%1» está en «%2» y «%3» el %4.")
-                                   .arg(b.bloque.profesor, b.seccion, a.seccion,
-                                        nombreDia(b.dia))
-                             : QStringLiteral("El aula «%1» está en «%2» y «%3» el %4.")
-                                   .arg(b.bloque.aula, b.seccion, a.seccion,
-                                        nombreDia(b.dia));
-            agregarUnico(out, cb);
+        if (!a.bloque.aula.isEmpty()) {
+            porAula[QStringLiteral("%1|%2|%3")
+                        .arg(a.dia)
+                        .arg(a.slot)
+                        .arg(a.bloque.aula)]
+                .append(a);
+        }
+    }
+
+    // Conflicto de aula: solo cuando se supera el aforo del tipo. La cancha admite
+    // dos clases simultáneas; el resto, una. Se emite un conflicto por clase para
+    // que la rejilla marque todas las celdas implicadas, pero el mensaje es el mismo.
+    for (auto it = porAula.constBegin(); it != porAula.constEnd(); ++it) {
+        const QVector<Entrada>& grupo = it.value();
+        if (grupo.size() < 2)
+            continue;
+
+        const int aforo = aforoDeAula(catalogos, grupo.first().bloque.aula);
+        if (grupo.size() <= aforo)
+            continue;
+
+        QStringList secciones;
+        for (const Entrada& e : grupo)
+            if (!secciones.contains(e.seccion))
+                secciones << e.seccion;
+
+        const QString mensaje =
+            QStringLiteral("El aula «%1» tiene %2 clases simultáneas (%3) el %4, %5; "
+                           "su aforo es %6.")
+                .arg(grupo.first().bloque.aula)
+                .arg(grupo.size())
+                .arg(secciones.join(QStringLiteral(", ")))
+                .arg(nombreDia(grupo.first().dia))
+                .arg(etiquetaDeFranja(root,
+                                      refSeccion(root, grupo.first().seccion),
+                                      grupo.first().slot))
+                .arg(aforo);
+
+        for (const Entrada& e : grupo) {
+            Conflicto c;
+            c.tipo = TipoConflicto::AulaOcupada;
+            c.seccion = e.seccion;
+            c.dia = e.dia;
+            c.franja = e.slot;
+            c.bloque = e.bloque;
+            c.mensaje = mensaje;
+            agregarUnico(out, c);
         }
     }
 

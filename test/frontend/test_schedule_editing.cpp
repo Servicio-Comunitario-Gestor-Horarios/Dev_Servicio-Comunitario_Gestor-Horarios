@@ -24,6 +24,31 @@ void poner(QJsonObject& schedule, int dia, int slot, const QJsonObject& b)
     schedule.insert(QString::number(dia), d);
 }
 
+/// Coloca un bloque en la sección `index` del primer año; crea secciones vacías si faltan.
+void ponerEnSeccion(QJsonObject& root, int index, int dia, int slot, const QJsonObject& b)
+{
+    QJsonArray years = root.value(QStringLiteral("years")).toArray();
+    QJsonObject year = years.at(0).toObject();
+    QJsonArray secciones = year.value(QStringLiteral("sections")).toArray();
+    while (secciones.size() <= index) {
+        QJsonObject s;
+        s.insert(QStringLiteral("name"),
+                 QStringLiteral("1° %1").arg(
+                     QChar(static_cast<ushort>('A' + secciones.size()))));
+        s.insert(QStringLiteral("turno"), QStringLiteral("Mañana"));
+        s.insert(QStringLiteral("schedule"), QJsonObject());
+        secciones.append(s);
+    }
+    QJsonObject seccion = secciones.at(index).toObject();
+    QJsonObject schedule = seccion.value(QStringLiteral("schedule")).toObject();
+    poner(schedule, dia, slot, b);
+    seccion.insert(QStringLiteral("schedule"), schedule);
+    secciones[index] = seccion;
+    year.insert(QStringLiteral("sections"), secciones);
+    years[0] = year;
+    root.insert(QStringLiteral("years"), years);
+}
+
 QJsonObject rootBase()
 {
     QJsonObject root;
@@ -98,11 +123,13 @@ ScheduleEditing::Catalogos catalogosBase()
     c.materias.append({QStringLiteral("Física"), 2, QStringLiteral("Laboratorio")});
     c.materias.append({QStringLiteral("Historia"), 1, QStringLiteral("Aula de estudio")});
     c.materias.append({QStringLiteral("Química"), 2, QStringLiteral("Laboratorio")});
+    c.materias.append({QStringLiteral("Educación Física"), 3, QStringLiteral("Cancha")});
 
     c.aulas.append({QStringLiteral("Aula 1"), 1, QStringLiteral("Aula de estudio")});
     c.aulas.append({QStringLiteral("Aula 2"), 2, QStringLiteral("Laboratorio")});
     c.aulas.append({QStringLiteral("Aula 3"), 1, QStringLiteral("Aula de estudio")});
     c.aulas.append({QStringLiteral("Aula 4"), 1, QStringLiteral("Aula de estudio")});
+    c.aulas.append({QStringLiteral("Cancha"), 3, QStringLiteral("Cancha")});
     return c;
 }
 
@@ -210,6 +237,71 @@ private slots:
         const auto conflictos = ScheduleEditing::validar(root, plan, cat);
         QVERIFY(tiene(conflictos, ScheduleEditing::TipoConflicto::AulaOcupada));
         QVERIFY(!ScheduleEditing::tieneBloqueantes(conflictos));
+    }
+
+    /// La cancha admite dos clases simultáneas: no debe marcar AulaOcupada con dos.
+    void agregar_canchaCompartida_noEsConflicto()
+    {
+        QJsonObject root = rootBase();
+        ponerEnSeccion(root, 0, 2, 0,
+                       bloque(QStringLiteral("Educación Física"), QStringLiteral("Ana"),
+                              QStringLiteral("Cancha")));
+
+        ScheduleEditing::Plan plan;
+        plan.tipo = ScheduleEditing::TipoEdicion::Agregar;
+        plan.seccion = QStringLiteral("1° B");
+        plan.despues = ScheduleModel::Block{QStringLiteral("Educación Física"),
+                                            QStringLiteral("Carla"),
+                                            QStringLiteral("Cancha"), QString()};
+        plan.dia = 2;
+        plan.franja = 0;
+        plan.largo = 1;
+
+        const auto conflictos = ScheduleEditing::validar(root, plan, catalogosBase());
+        QVERIFY(!tiene(conflictos, ScheduleEditing::TipoConflicto::AulaOcupada));
+        QVERIFY(!ScheduleEditing::tieneBloqueantes(conflictos));
+    }
+
+    /// Dos clases en un aula normal siguen siendo conflicto.
+    void conflictosGlobales_aulaNormalSigueSiendoConflicto()
+    {
+        QJsonObject root = rootBase();
+        ponerEnSeccion(root, 0, 2, 0,
+                       bloque(QStringLiteral("Matemática"), QStringLiteral("Ana"),
+                              QStringLiteral("Aula 4")));
+        ponerEnSeccion(root, 1, 2, 0,
+                       bloque(QStringLiteral("Historia"), QStringLiteral("Carla"),
+                              QStringLiteral("Aula 4")));
+
+        const auto conflictos =
+            ScheduleEditing::conflictosGlobales(root, catalogosBase());
+        QVERIFY(tiene(conflictos, ScheduleEditing::TipoConflicto::AulaOcupada));
+    }
+
+    /// Dos clases en cancha no son conflicto; tres sí (aforo 2).
+    void conflictosGlobales_canchaRespetaElAforo()
+    {
+        QJsonObject root = rootBase();
+        ponerEnSeccion(root, 0, 2, 0,
+                       bloque(QStringLiteral("Educación Física"), QStringLiteral("Ana"),
+                              QStringLiteral("Cancha")));
+        ponerEnSeccion(root, 1, 2, 0,
+                       bloque(QStringLiteral("Educación Física"), QStringLiteral("Beto"),
+                              QStringLiteral("Cancha")));
+
+        auto conflictos = ScheduleEditing::conflictosGlobales(root, catalogosBase());
+        QVERIFY(!tiene(conflictos, ScheduleEditing::TipoConflicto::AulaOcupada));
+
+        ponerEnSeccion(root, 2, 2, 0,
+                       bloque(QStringLiteral("Educación Física"), QStringLiteral("Carla"),
+                              QStringLiteral("Cancha")));
+        conflictos = ScheduleEditing::conflictosGlobales(root, catalogosBase());
+        QVERIFY(tiene(conflictos, ScheduleEditing::TipoConflicto::AulaOcupada));
+        QString mensaje;
+        for (const auto& c : conflictos)
+            if (c.tipo == ScheduleEditing::TipoConflicto::AulaOcupada)
+                mensaje = c.mensaje;
+        QVERIFY2(mensaje.contains(QStringLiteral("aforo es 2")), qPrintable(mensaje));
     }
 
     void agregar_seccionOcupada_esBloqueante()
