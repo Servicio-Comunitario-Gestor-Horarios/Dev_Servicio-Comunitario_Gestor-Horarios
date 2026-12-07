@@ -3,6 +3,7 @@
 #include <QJsonObject>
 #include <QTime>
 #include <QTest>
+#include <QVector>
 
 #include <backend/data/materia.hpp>
 #include <backend/data/plan_estudio.hpp>
@@ -48,12 +49,24 @@ private:
         plan.materias = {mp};
         d.planes = {plan};
 
-        FranjaHoraria franja; franja.dia = 1; franja.inicio = QTime(7, 0); franja.fin = QTime(8, 0);
-        DisponibilidadDTO disp; disp.id = 0; disp.franja = franja;
+        // Disponibilidad de lunes a viernes, 07:00–12:00: suficiente para las horas del plan
+        // y para que la validación de carga docente (V20) no confunda el fixture con un caso
+        // de sobrecarga. Los tests que necesitan disponibilidad parcial la recortan.
+        QVector<DisponibilidadDTO> disponibilidad;
+        for (int dia = 1; dia <= 5; ++dia) {
+            FranjaHoraria franja;
+            franja.dia = dia;
+            franja.inicio = QTime(7, 0);
+            franja.fin = QTime(12, 0);
+            DisponibilidadDTO disp;
+            disp.id = dia - 1;
+            disp.franja = franja;
+            disponibilidad.append(disp);
+        }
         MateriaAsignadaDTO asig; asig.id = 1; asig.nombre = QStringLiteral("Matemática");
         ProfesorDTO prof;
         prof.id = QStringLiteral("P1"); prof.nombre = QStringLiteral("Ana");
-        prof.disponibilidad = {disp};
+        prof.disponibilidad = disponibilidad;
         prof.materias = {asig};
         d.docentes = {prof};
 
@@ -139,6 +152,25 @@ private:
         arrTurnos[0] = manana;
         turnos[QStringLiteral("turnos")] = arrTurnos;
         j[QStringLiteral("turnos")] = turnos;
+
+        // El único docente debe poder cubrir esas 40 franjas: si su disponibilidad se queda
+        // en los 6 slots originales, V20 (carga forzada) rechaza el caso antes de probar V14.
+        QJsonArray profesores = j[QStringLiteral("profesores")].toArray();
+        for (int i = 0; i < profesores.size(); ++i) {
+            QJsonObject prof = profesores[i].toObject();
+            QJsonArray disponibilidad;
+            for (int dia = 0; dia < 5; ++dia) {
+                QJsonObject d;
+                d[QStringLiteral("dia")] = dia;
+                QJsonArray franjasDelDia;
+                for (int s = 0; s < 8; ++s) franjasDelDia.append(s);
+                d[QStringLiteral("slot")] = franjasDelDia;
+                disponibilidad.append(d);
+            }
+            prof[QStringLiteral("disponibilidad")] = disponibilidad;
+            profesores[i] = prof;
+        }
+        j[QStringLiteral("profesores")] = profesores;
         return j;
     }
 
@@ -691,12 +723,12 @@ private slots:
         j["turnos"] = turnos;
 
         // El único candidato solo está disponible en la tarde; el curso es de mañana.
+        // Se sustituye toda la disponibilidad para que no quede ningún día útil.
         j = conProfesor(j, [](QJsonObject& p) {
-            QJsonArray disp = p["disponibilidad"].toArray();
-            QJsonObject d0 = disp[0].toObject();
-            d0["slot"] = QJsonArray{6, 7};
-            disp[0] = d0;
-            p["disponibilidad"] = disp;
+            QJsonObject fuera;
+            fuera["dia"] = 0;
+            fuera["slot"] = QJsonArray{6, 7};
+            p["disponibilidad"] = QJsonArray{fuera};
         });
 
         const auto resultado = validarEntradaSolver(j);
@@ -727,6 +759,182 @@ private slots:
         ponerHorasPlan(j, 40);
         const auto resultado = validarEntradaSolver(j);
         QVERIFY2(resultado.ok, qPrintable(resultado.mensajeError));
+    }
+
+    /// V20: un docente único candidato no puede acumular más bloques que sus franjas reales.
+    void v20_cargaForzadaMayorQueFranjas_falla()
+    {
+        QJsonObject j = jsonValido();
+        ponerHorasPlan(j, 7);
+        j = conProfesor(j, [](QJsonObject& p) {
+            QJsonObject d;
+            d["dia"] = 0;
+            d["slot"] = QJsonArray{0, 1, 2, 3, 4, 5};
+            p["disponibilidad"] = QJsonArray{d};
+        });
+
+        const auto resultado = validarEntradaSolver(j);
+        QVERIFY2(!resultado.ok, qPrintable(resultado.mensajeError));
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("Ana")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("más horas que franjas")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(!resultado.mensajeError.contains(QStringLiteral("V20")),
+                 qPrintable(resultado.mensajeError));
+    }
+
+    /// V20: exactamente tantos bloques como franjas disponibles es válido (frontera).
+    void v20_cargaForzadaEnElLimite_pasa()
+    {
+        QJsonObject j = jsonValido();
+        ponerHorasPlan(j, 6);
+        j = conProfesor(j, [](QJsonObject& p) {
+            QJsonObject d;
+            d["dia"] = 0;
+            d["slot"] = QJsonArray{0, 1, 2, 3, 4, 5};
+            p["disponibilidad"] = QJsonArray{d};
+        });
+
+        const auto resultado = validarEntradaSolver(j);
+        QVERIFY2(resultado.ok, qPrintable(resultado.mensajeError));
+    }
+
+    /// V20: con un suplente que también opta por la materia, la carga deja de estar forzada.
+    void v20_conSuplenteQueReparteLaCarga_pasa()
+    {
+        QJsonObject j = jsonValido();
+        ponerHorasPlan(j, 7);
+        j = conProfesor(j, [](QJsonObject& p) {
+            QJsonObject d;
+            d["dia"] = 0;
+            d["slot"] = QJsonArray{0, 1, 2, 3, 4, 5};
+            p["disponibilidad"] = QJsonArray{d};
+        });
+
+        QJsonArray profesores = j[QStringLiteral("profesores")].toArray();
+        QJsonObject beto = profesores[0].toObject();
+        beto[QStringLiteral("nombre")] = QStringLiteral("Beto");
+        beto[QStringLiteral("materias_asignadas")] = QJsonArray{};
+        beto[QStringLiteral("materias_suplente")] = QJsonArray{0};
+        profesores.append(beto);
+        j[QStringLiteral("profesores")] = profesores;
+
+        QJsonObject dim = j[QStringLiteral("dimensiones")].toObject();
+        dim[QStringLiteral("num_profesores")] = 2;
+        j[QStringLiteral("dimensiones")] = dim;
+
+        const auto resultado = validarEntradaSolver(j);
+        QVERIFY2(resultado.ok, qPrintable(resultado.mensajeError));
+    }
+
+    /// V20: informa de todos los docentes afectados a la vez, no solo del primero.
+    void v20_listaATodosLosDocentesAfectados_falla()
+    {
+        QJsonObject j = jsonValido();
+
+        // Segunda materia en el catálogo y en el plan del curso.
+        QJsonArray materias = j[QStringLiteral("materias")].toArray();
+        QJsonObject segundaMateria = materias[0].toObject();
+        segundaMateria[QStringLiteral("nombre")] = QStringLiteral("Física");
+        materias.append(segundaMateria);
+        j[QStringLiteral("materias")] = materias;
+
+        QJsonArray planes = j[QStringLiteral("planes")].toArray();
+        QJsonObject plan = planes[0].toObject();
+        QJsonArray mats = plan[QStringLiteral("materias")].toArray();
+        QJsonObject m0 = mats[0].toObject();
+        m0[QStringLiteral("horas_semanales")] = 7;
+        mats[0] = m0;
+        QJsonObject m1;
+        m1[QStringLiteral("materia_idx")] = 1;
+        m1[QStringLiteral("curso")] = 1;
+        m1[QStringLiteral("horas_semanales")] = 7;
+        mats.append(m1);
+        plan[QStringLiteral("materias")] = mats;
+        planes[0] = plan;
+        j[QStringLiteral("planes")] = planes;
+
+        QJsonObject dim = j[QStringLiteral("dimensiones")].toObject();
+        dim[QStringLiteral("num_materias")] = 2;
+        j[QStringLiteral("dimensiones")] = dim;
+
+        // Ana solo la primera materia; Beto solo la segunda. Ambos comparten una única
+        // disponibilidad de 6 franjas y cada uno acumula 7 bloques forzados.
+        const auto unaSemana = [](QJsonObject& p) {
+            QJsonObject d;
+            d[QStringLiteral("dia")] = 0;
+            d[QStringLiteral("slot")] = QJsonArray{0, 1, 2, 3, 4, 5};
+            p[QStringLiteral("disponibilidad")] = QJsonArray{d};
+        };
+        j = conProfesor(j, unaSemana);
+
+        QJsonArray profesores = j[QStringLiteral("profesores")].toArray();
+        QJsonObject beto = profesores[0].toObject();
+        beto[QStringLiteral("nombre")] = QStringLiteral("Beto");
+        beto[QStringLiteral("materias_asignadas")] = QJsonArray{1};
+        beto[QStringLiteral("materias_suplente")] = QJsonArray{};
+        unaSemana(beto);
+        profesores.append(beto);
+        j[QStringLiteral("profesores")] = profesores;
+
+        dim = j[QStringLiteral("dimensiones")].toObject();
+        dim[QStringLiteral("num_profesores")] = 2;
+        j[QStringLiteral("dimensiones")] = dim;
+
+        const auto resultado = validarEntradaSolver(j);
+        QVERIFY2(!resultado.ok, qPrintable(resultado.mensajeError));
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("Ana")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("Beto")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(!resultado.mensajeError.contains(QStringLiteral("V20")),
+                 qPrintable(resultado.mensajeError));
+    }
+
+    /// V21: dos cursos que comparten docentes con muy poca disponibilidad no caben en el turno.
+    void v21_capacidadDelTurnoInsuficiente_falla()
+    {
+        QJsonObject j = jsonValido();
+
+        QJsonArray cursos = j[QStringLiteral("cursos")].toArray();
+        QJsonObject segundoCurso = cursos[0].toObject();
+        segundoCurso[QStringLiteral("seccion")] = QStringLiteral("B");
+        cursos.append(segundoCurso);
+        j[QStringLiteral("cursos")] = cursos;
+
+        QJsonObject dim = j[QStringLiteral("dimensiones")].toObject();
+        dim[QStringLiteral("num_cursos")] = 2;
+        j[QStringLiteral("dimensiones")] = dim;
+
+        // Dos docentes que optan por la materia y se reparten los dos cursos, pero cada uno
+        // solo puede dar una franja: entre los dos ofrecen 2 y la demanda es de 10 bloques.
+        const auto unaFranja = [](QJsonObject& p) {
+            QJsonObject d;
+            d[QStringLiteral("dia")] = 0;
+            d[QStringLiteral("slot")] = QJsonArray{0};
+            p[QStringLiteral("disponibilidad")] = QJsonArray{d};
+        };
+        j = conProfesor(j, unaFranja);
+
+        QJsonArray profesores = j[QStringLiteral("profesores")].toArray();
+        QJsonObject beto = profesores[0].toObject();
+        beto[QStringLiteral("nombre")] = QStringLiteral("Beto");
+        unaFranja(beto);
+        profesores.append(beto);
+        j[QStringLiteral("profesores")] = profesores;
+
+        dim = j[QStringLiteral("dimensiones")].toObject();
+        dim[QStringLiteral("num_profesores")] = 2;
+        j[QStringLiteral("dimensiones")] = dim;
+
+        const auto resultado = validarEntradaSolver(j);
+        QVERIFY2(!resultado.ok, qPrintable(resultado.mensajeError));
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("turno «manana»")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("solo ofrecen")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(!resultado.mensajeError.contains(QStringLiteral("V21")),
+                 qPrintable(resultado.mensajeError));
     }
 
     // ─── V2: forma y temporalidad de los eventos (010) ─────────────────────

@@ -1036,6 +1036,144 @@ QString validarCandidatosElegibles(const SolverConfig& c)
     return {};
 }
 
+/// V20. Carga forzada de un docente: si es el ÚNICO candidato elegible de una o varias
+/// materias-curso, la suma de sus bloques no puede superar las franjas reales en las que
+/// puede dar clase. Es una condición necesaria (una clase por franja): no compara contra
+/// `horas_aula`, porque el exceso de horas es blando y no hace infactible el modelo.
+QString validarCargaDocente(const SolverConfig& c)
+{
+    using CursoMateria = QPair<int, PlanMateriaConfig>;
+    QVector<QVector<CursoMateria>> forzadas(c.profesores.size());
+
+    for (int ci = 0; ci < c.cursos.size(); ++ci) {
+        const CursoSolverConfig& cu = c.cursos[ci];
+        for (const PlanMateriaConfig& mc : materiasDelCurso(c, cu)) {
+            int unico = -1;
+            int elegibles = 0;
+            for (int pi = 0; pi < c.profesores.size(); ++pi) {
+                if (!docenteCandidatoElegible(c, cu, c.profesores[pi], mc.materiaIDx))
+                    continue;
+                ++elegibles;
+                unico = pi;
+            }
+            if (elegibles == 1)
+                forzadas[unico].append(CursoMateria(ci, mc));
+        }
+    }
+
+    QStringList avisos;
+    for (int pi = 0; pi < c.profesores.size(); ++pi) {
+        if (forzadas[pi].isEmpty())
+            continue;
+
+        const ProfesorSolverConfig& p = c.profesores[pi];
+        int bloquesForzados = 0;
+        QStringList materias;
+        QStringList planes;
+        QSet<FranjaSemana> franjas;
+
+        for (const CursoMateria& par : forzadas[pi]) {
+            const CursoSolverConfig& cu = c.cursos[par.first];
+            const PlanMateriaConfig& mc = par.second;
+            bloquesForzados += bloques(mc.horasSemanales, c.franja_horaria.duracion_minutos);
+
+            const QString materia = nombreMateria(c, mc.materiaIDx);
+            if (!materias.contains(materia))
+                materias << materia;
+            if (!cu.plan.isEmpty() && !planes.contains(cu.plan))
+                planes << cu.plan;
+
+            for (int dia = 0; dia < c.dimensiones.num_dias; ++dia)
+                for (int slot : slotsDisponibles(c, cu, p, dia))
+                    franjas.insert(FranjaSemana{dia, slot});
+        }
+
+        if (bloquesForzados <= franjas.size())
+            continue;
+
+        QString lugar;
+        if (planes.size() == 1)
+            lugar = QStringLiteral(" en el plan %1").arg(planes.first());
+        else if (!planes.isEmpty())
+            lugar = QStringLiteral(" en los planes %1").arg(listaNombres(planes));
+
+        avisos << QStringLiteral(
+                      "• «%1» (%2) es el único que puede dar %3%4: suma %5 bloques y solo "
+                      "tiene %6 franjas disponibles.")
+                      .arg(p.nombre,
+                           p.turno.isEmpty() ? QStringLiteral("sin turno") : p.turno,
+                           listaNombres(materias),
+                           lugar)
+                      .arg(bloquesForzados)
+                      .arg(franjas.size());
+    }
+
+    if (avisos.isEmpty())
+        return {};
+
+    return mensajeConAccion(
+        QStringLiteral("Hay docentes con más horas que franjas disponibles en su turno:\n\n%1")
+            .arg(avisos.join(QLatin1Char('\n'))),
+        QStringLiteral("Asigna parte de esas materias a otro docente del mismo turno o cambia el "
+                       "turno de algún curso."));
+}
+
+/// V21. Capacidad semanal del turno: la demanda de bloques de sus cursos no puede superar la
+/// suma de franjas en que los docentes pueden dar clase dentro de ese turno. Es una condición
+/// necesaria y barata; no descuenta planes ni materias, así que solo puede dar falsos negativos.
+QString validarCapacidadTurno(const SolverConfig& c)
+{
+    QStringList turnos;
+    for (const CursoSolverConfig& cu : c.cursos)
+        if (!cu.turno.isEmpty() && !turnos.contains(cu.turno))
+            turnos << cu.turno;
+
+    QStringList avisos;
+    for (const QString& turno : turnos) {
+        const CursoSolverConfig* representante = nullptr;
+        int demanda = 0;
+        for (const CursoSolverConfig& cu : c.cursos) {
+            if (cu.turno != turno)
+                continue;
+            if (!representante)
+                representante = &cu;
+            for (const PlanMateriaConfig& mc : materiasDelCurso(c, cu))
+                demanda += bloques(mc.horasSemanales, c.franja_horaria.duracion_minutos);
+        }
+        if (!representante || demanda == 0)
+            continue;
+
+        int capacidad = 0;
+        for (const ProfesorSolverConfig& p : c.profesores) {
+            QSet<FranjaSemana> franjas;
+            for (int dia = 0; dia < c.dimensiones.num_dias; ++dia)
+                for (int slot : slotsDisponibles(c, *representante, p, dia))
+                    franjas.insert(FranjaSemana{dia, slot});
+            capacidad += franjas.size();
+        }
+
+        if (demanda <= capacidad)
+            continue;
+
+        avisos << QStringLiteral(
+                      "• El turno «%1» necesita %2 bloques semanales y los docentes disponibles "
+                      "solo ofrecen %3 franjas en ese turno.")
+                      .arg(turno)
+                      .arg(demanda)
+                      .arg(capacidad);
+    }
+
+    if (avisos.isEmpty())
+        return {};
+
+    return mensajeConAccion(
+        QStringLiteral("La capacidad semanal de los docentes no alcanza para todos los cursos de "
+                       "un turno:\n\n%1")
+            .arg(avisos.join(QLatin1Char('\n'))),
+        QStringLiteral("Añade docentes con disponibilidad en ese turno, reduce las horas de sus "
+                       "cursos o cambia algún curso de turno."));
+}
+
 /// V14. Suma de bloques del curso <= n_dias * franjas del turno.
 QString validarFranjasUtiles(const SolverConfig& c)
 {
@@ -1239,6 +1377,7 @@ Resultado<SolverConfig> SolverConfig::fromJson(const QJsonObject& obj)
         validarAulasDeCursos(config),      validarNumeroEstudiantes(config), validarListasNoVacias(config),
         validarUnPlanPorCurso(config),     validarDisponibilidad(config),    validarCoherenciaHoras(config),
         validarCandidatosElegibles(config), validarFranjasUtiles(config),    validarAulasMoviles(config),
+        validarCargaDocente(config),        validarCapacidadTurno(config),
         validarTiposDeclarados(config),    validarTiposConAulas(config),
         validarReferenciaGeneral(config),  validarPreferencias(config)};
     for (const QString& error : errores)

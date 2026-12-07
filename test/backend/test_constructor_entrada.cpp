@@ -3,6 +3,7 @@
 #include <QJsonObject>
 #include <QTime>
 #include <QTest>
+#include <QVector>
 
 #include <backend/data/materia.hpp>
 #include <backend/data/plan_estudio.hpp>
@@ -65,13 +66,24 @@ private:
         plan.materias = {mp};
         d.planes = {plan};
 
-        FranjaHoraria franja; franja.dia = 1; franja.inicio = QTime(7, 0); franja.fin = QTime(9, 0);
-        DisponibilidadDTO disp; disp.id = 0; disp.franja = franja;
+        // Disponibilidad de lunes a viernes 07:00–09:00: suficiente para las 5 horas del plan
+        // y para que V20 (carga forzada por docente) no invalide el fixture.
+        QVector<DisponibilidadDTO> disponibilidad;
+        for (int dia = 1; dia <= 5; ++dia) {
+            FranjaHoraria franja;
+            franja.dia = dia;
+            franja.inicio = QTime(7, 0);
+            franja.fin = QTime(9, 0);
+            DisponibilidadDTO disp;
+            disp.id = dia - 1;
+            disp.franja = franja;
+            disponibilidad.append(disp);
+        }
         MateriaAsignadaDTO asig; asig.id = 1; asig.nombre = QStringLiteral("Matemática");
         ProfesorDTO prof;
         prof.id = QStringLiteral("P1"); prof.nombre = QStringLiteral("Ana");
         prof.email = QStringLiteral("ana@test.com");
-        prof.disponibilidad = {disp};
+        prof.disponibilidad = disponibilidad;
         prof.materias = {asig};
         d.docentes = {prof};
 
@@ -384,13 +396,18 @@ private slots:
         beto.id = QStringLiteral("P2");
         beto.nombre = QStringLiteral("Beto");
         beto.materias = {MateriaAsignadaDTO{1, QStringLiteral("Matemática")}};
-        FranjaHoraria franja;
-        franja.dia = 1;
-        franja.inicio = QTime(7, 0);
-        franja.fin = QTime(9, 0);
-        DisponibilidadDTO disponibilidad;
-        disponibilidad.franja = franja;
-        beto.disponibilidad = {disponibilidad};
+        // De lunes a viernes: Beto es el único candidato de Matemática en el plan Ciencias,
+        // así que V20 exige que sus franjas reales cubran los 5 bloques del plan.
+        for (int dia = 1; dia <= 5; ++dia) {
+            FranjaHoraria franja;
+            franja.dia = dia;
+            franja.inicio = QTime(7, 0);
+            franja.fin = QTime(9, 0);
+            DisponibilidadDTO disponibilidad;
+            disponibilidad.id = dia - 1;
+            disponibilidad.franja = franja;
+            beto.disponibilidad.append(disponibilidad);
+        }
         datos.docentes.append(beto);
 
         SolverConfig p = parametros();
