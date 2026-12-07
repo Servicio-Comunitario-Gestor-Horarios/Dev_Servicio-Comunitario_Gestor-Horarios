@@ -195,6 +195,46 @@ private slots:
         QCOMPARE(titulo->text(), QStringLiteral("Revisar antes de guardar"));
         QVERIFY(botones->button(QDialogButtonBox::Ok)->isEnabled());
     }
+
+    /// Al editar se ocultan curso/sección, día y franja; al agregar se mantienen.
+    void edicionOcultaCamposFijosYAgregarLosMuestra()
+    {
+        const QJsonObject doc = root();
+        const ScheduleModel::Ref seccion =
+            ScheduleEditing::refSeccion(doc, QStringLiteral("1° A"));
+        const ScheduleModel::Block bloque =
+            ScheduleModel::getBlock(ScheduleModel::scheduleOf(doc, seccion), 1, 0);
+
+        ScheduleBlockDialog editar(doc, seccion, bloque, 1, 0, false, catalogos());
+        auto* seccionEdit = editar.findChild<QComboBox*>(
+            QStringLiteral("ScheduleBlockSection"));
+        auto* diaEdit = editar.findChild<QComboBox*>(
+            QStringLiteral("ScheduleBlockDay"));
+        auto* franjaEdit = editar.findChild<QComboBox*>(
+            QStringLiteral("ScheduleBlockSlot"));
+        auto* resumen = editar.findChild<QLabel*>(
+            QStringLiteral("ScheduleBlockSummary"));
+        QVERIFY(seccionEdit && diaEdit && franjaEdit && resumen);
+        QVERIFY(!seccionEdit->isVisibleTo(&editar));
+        QVERIFY(!diaEdit->isVisibleTo(&editar));
+        QVERIFY(!franjaEdit->isVisibleTo(&editar));
+        QVERIFY2(resumen->text().contains(QStringLiteral("Matemática")),
+                 qPrintable(resumen->text()));
+        QVERIFY2(resumen->text().contains(QStringLiteral("1° A")),
+                 qPrintable(resumen->text()));
+
+        ScheduleBlockDialog agregar(doc, seccion, {}, 0, 0, true, catalogos());
+        auto* seccionNueva = agregar.findChild<QComboBox*>(
+            QStringLiteral("ScheduleBlockSection"));
+        auto* diaNuevo = agregar.findChild<QComboBox*>(
+            QStringLiteral("ScheduleBlockDay"));
+        auto* franjaNueva = agregar.findChild<QComboBox*>(
+            QStringLiteral("ScheduleBlockSlot"));
+        QVERIFY(seccionNueva && diaNuevo && franjaNueva);
+        QVERIFY(seccionNueva->isVisibleTo(&agregar));
+        QVERIFY(diaNuevo->isVisibleTo(&agregar));
+        QVERIFY(franjaNueva->isVisibleTo(&agregar));
+    }
 };
 
 QTEST_MAIN(TestScheduleBlockDialog)

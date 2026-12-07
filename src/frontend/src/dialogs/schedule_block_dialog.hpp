@@ -62,6 +62,18 @@ public:
         auto* layout = new QVBoxLayout(this);
         auto* form = new QFormLayout();
 
+        if (!esNuevo) {
+            auto* resumen = new QLabel(
+                QStringLiteral("Editando «%1» · %2 · %3, %4")
+                    .arg(m_antes.materia, m_seccionFija,
+                         ScheduleEditing::nombreDia(m_dia),
+                         ScheduleEditing::etiquetaDeFranja(root, origen, m_franja)),
+                this);
+            resumen->setObjectName(QStringLiteral("ScheduleBlockSummary"));
+            resumen->setWordWrap(true);
+            layout->addWidget(resumen);
+        }
+
         m_seccion = new QComboBox(this);
         m_seccion->setObjectName(QStringLiteral("ScheduleBlockSection"));
         m_materia = new QComboBox(this);
@@ -104,6 +116,13 @@ public:
         form->addRow(QStringLiteral("Día"), m_diaCombo);
         form->addRow(QStringLiteral("Franja"), m_franjaCombo);
         form->addRow(QStringLiteral("Duración"), m_duracion);
+        if (!esNuevo) {
+            // Al editar, la ubicación ya está fijada: no se muestra para evitar
+            // que parezca editable.
+            form->setRowVisible(m_seccion, false);
+            form->setRowVisible(m_diaCombo, false);
+            form->setRowVisible(m_franjaCombo, false);
+        }
         layout->addLayout(form);
 
         m_estadoFrame = new QFrame(this);
