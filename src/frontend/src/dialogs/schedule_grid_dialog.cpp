@@ -24,6 +24,7 @@
 #include <QHBoxLayout>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QListWidget>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPropertyAnimation>
@@ -93,6 +94,7 @@ QWidget* ScheduleGridDialog::buildGridCard(QWidget* parent)
     cardLayout->setSpacing(8);
 
     cardLayout->addWidget(buildEditBar(card));
+    cardLayout->addWidget(buildConflictosPanel(card));
 
     // Sin QGraphicsDropShadowEffect: la cuadrícula tiene decenas de widgets que
     // se repintan al pasar el cursor; un efecto aquí forzaría un renderizado
@@ -160,9 +162,14 @@ QWidget* ScheduleGridDialog::buildLegendCard(QWidget* parent)
 QWidget* ScheduleGridDialog::buildEditBar(QWidget* parent)
 {
     auto* bar = new QWidget(parent);
-    auto* lay = new QHBoxLayout(bar);
-    lay->setContentsMargins(2, 0, 2, 0);
+    auto* outer = new QVBoxLayout(bar);
+    outer->setContentsMargins(2, 0, 2, 0);
+    outer->setSpacing(4);
+
+    auto* lay = new QHBoxLayout();
+    lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(8);
+    outer->addLayout(lay);
 
     m_btnAgregar = new QPushButton(QStringLiteral("＋  Agregar clase"), bar);
     m_btnAgregar->setObjectName(QStringLiteral("EditPrimaryBtn"));
@@ -174,15 +181,18 @@ QWidget* ScheduleGridDialog::buildEditBar(QWidget* parent)
     m_btnDeshacer->setObjectName(QStringLiteral("EditGhostBtn"));
     m_btnGuardar = new QPushButton(QStringLiteral("Guardar cambios"), bar);
     m_btnGuardar->setObjectName(QStringLiteral("EditSaveBtn"));
+    m_btnCerrar = new QPushButton(QStringLiteral("Cerrar"), bar);
+    m_btnCerrar->setObjectName(QStringLiteral("EditCloseBtn"));
     m_lblEstado = new QLabel(bar);
     m_lblEstado->setObjectName(QStringLiteral("EditStatus"));
 
     for (QPushButton* b : {m_btnAgregar, m_btnEditar, m_btnEliminar, m_btnDeshacer,
-                           m_btnGuardar}) {
+                           m_btnGuardar, m_btnCerrar}) {
         b->setCursor(Qt::PointingHandCursor);
         b->setMinimumHeight(34);
     }
     m_btnGuardar->setToolTip(QStringLiteral("Guardar los cambios en el archivo del horario"));
+    m_btnCerrar->setToolTip(QStringLiteral("Cerrar el editor (guarda antes si hay cambios)"));
 
     lay->addWidget(m_btnAgregar);
     lay->addWidget(m_btnEditar);
@@ -191,15 +201,90 @@ QWidget* ScheduleGridDialog::buildEditBar(QWidget* parent)
     lay->addStretch();
     lay->addWidget(m_lblEstado);
     lay->addWidget(m_btnGuardar);
+    lay->addWidget(m_btnCerrar);
+
+    m_lblSeleccion = new QLabel(bar);
+    m_lblSeleccion->setObjectName(QStringLiteral("EditSelection"));
+    m_lblSeleccion->setWordWrap(true);
+    outer->addWidget(m_lblSeleccion);
 
     connect(m_btnAgregar, &QPushButton::clicked, this, &ScheduleGridDialog::agregarClase);
     connect(m_btnEditar, &QPushButton::clicked, this, &ScheduleGridDialog::editarClase);
     connect(m_btnEliminar, &QPushButton::clicked, this, &ScheduleGridDialog::eliminarClase);
     connect(m_btnDeshacer, &QPushButton::clicked, this, &ScheduleGridDialog::deshacer);
     connect(m_btnGuardar, &QPushButton::clicked, this, &ScheduleGridDialog::guardarCambios);
+    connect(m_btnCerrar, &QPushButton::clicked, this, &ScheduleGridDialog::reject);
 
     actualizarBarraEdicion();
     return bar;
+}
+
+QWidget* ScheduleGridDialog::buildConflictosPanel(QWidget* parent)
+{
+    m_conflictosPanel = new QFrame(parent);
+    m_conflictosPanel->setObjectName(QStringLiteral("ConflictosPanel"));
+    auto* lay = new QVBoxLayout(m_conflictosPanel);
+    lay->setContentsMargins(10, 6, 10, 6);
+    lay->setSpacing(4);
+
+    m_conflictosTitulo = new QLabel(m_conflictosPanel);
+    m_conflictosTitulo->setObjectName(QStringLiteral("ConflictosTitle"));
+    lay->addWidget(m_conflictosTitulo);
+
+    m_conflictosLista = new QListWidget(m_conflictosPanel);
+    m_conflictosLista->setObjectName(QStringLiteral("ConflictosList"));
+    m_conflictosLista->setMaximumHeight(110);
+    m_conflictosLista->setAlternatingRowColors(false);
+    m_conflictosLista->setSelectionMode(QAbstractItemView::SingleSelection);
+    lay->addWidget(m_conflictosLista);
+
+    connect(m_conflictosLista, &QListWidget::itemClicked, this,
+            [this](QListWidgetItem* item) {
+                if (!item) return;
+                const int idx = item->data(Qt::UserRole).toInt();
+                if (idx < 0 || idx >= m_conflictos.size()) return;
+                const ScheduleEditing::Conflicto& c = m_conflictos.at(idx);
+                if (c.seccion == currentRef().name) {
+                    seleccionarFranja(c.dia, c.franja);
+                } else {
+                    ScheduleTheme::showStyledMessage(
+                        this, QStringLiteral("Conflicto en otra sección"),
+                        QStringLiteral("El conflicto está en «%1»: %2")
+                            .arg(c.seccion, c.mensaje),
+                        true);
+                }
+            });
+
+    return m_conflictosPanel;
+}
+
+void ScheduleGridDialog::rebuildConflictosPanel()
+{
+    if (!m_conflictosLista || !m_conflictosTitulo) return;
+
+    m_conflictosLista->clear();
+    QSet<QString> vistos;
+    for (int i = 0; i < m_conflictos.size(); ++i) {
+        const ScheduleEditing::Conflicto& c = m_conflictos.at(i);
+        if (vistos.contains(c.mensaje)) continue;
+        vistos.insert(c.mensaje);
+        auto* item = new QListWidgetItem(
+            QStringLiteral("%1 · %2 · %3")
+                .arg(c.seccion, ScheduleEditing::nombreDia(c.dia), c.mensaje),
+            m_conflictosLista);
+        item->setData(Qt::UserRole, i);
+    }
+
+    const int total = vistos.size();
+    m_conflictosTitulo->setText(total == 0
+        ? QStringLiteral("Conflictos: sin conflictos")
+        : QStringLiteral("Conflictos: %1").arg(total));
+    m_conflictosTitulo->setStyleSheet(
+        QStringLiteral("font-weight:700; color:%1;")
+            .arg(total == 0 ? current().success
+                            : (ScheduleEditing::tieneBloqueantes(m_conflictos)
+                                   ? current().danger
+                                   : current().warning)));
 }
 
 void ScheduleGridDialog::setNucleoDatos(NucleoDatos* nucleo)
@@ -252,6 +337,7 @@ void ScheduleGridDialog::actualizarConflictos()
 {
     m_conflictos = ScheduleEditing::conflictosGlobales(m_data, catalogos());
     m_conflictosDirty = false;
+    rebuildConflictosPanel();
 }
 
 QVector<ScheduleEditing::Conflicto> ScheduleGridDialog::conflictosEn(
@@ -323,6 +409,53 @@ void ScheduleGridDialog::actualizarBarraEdicion()
     m_lblEstado->setStyleSheet(
         QStringLiteral("color: %1; font-size: 12px; font-weight: 600;")
             .arg(color));
+
+    if (m_lblSeleccion) {
+        if (m_seleccionDia <= 0 || m_seleccionSlot < 0) {
+            m_lblSeleccion->setText(
+                QStringLiteral("Selecciona un bloque o una franja vacía."));
+            m_lblSeleccion->setStyleSheet(
+                QStringLiteral("color: %1; font-size: 12px;").arg(p.textMuted));
+        } else {
+            const ScheduleModel::Ref ref = currentRef();
+            const ScheduleModel::Block b =
+                ScheduleModel::getBlock(ScheduleModel::scheduleOf(m_data, ref),
+                                        m_seleccionDia, m_seleccionSlot);
+            const QString ubicacion =
+                QStringLiteral("%1 · %2, %3")
+                    .arg(ref.name,
+                         ScheduleEditing::nombreDia(m_seleccionDia),
+                         ScheduleEditing::etiquetaDeFranja(m_data, ref, m_seleccionSlot));
+            if (b.isEmpty()) {
+                m_lblSeleccion->setText(
+                    QStringLiteral("Franja vacía · %1 · puedes agregar una clase.")
+                        .arg(ubicacion));
+                m_lblSeleccion->setStyleSheet(
+                    QStringLiteral("color: %1; font-size: 12px; font-weight: 600;")
+                        .arg(p.accentStrong));
+            } else {
+                m_lblSeleccion->setText(
+                    QStringLiteral("Seleccionado · %1 · %2").arg(ubicacion, b.materia));
+                m_lblSeleccion->setStyleSheet(
+                    QStringLiteral("color: %1; font-size: 12px; font-weight: 600;")
+                        .arg(p.accentStrong));
+            }
+        }
+    }
+}
+
+void ScheduleGridDialog::seleccionarFranja(int dia, int slot)
+{
+    m_seleccionDia = dia;
+    m_seleccionSlot = slot;
+    const int h = m_gridScroll ? m_gridScroll->horizontalScrollBar()->value() : 0;
+    const int v = m_gridScroll ? m_gridScroll->verticalScrollBar()->value() : 0;
+    rebuildGrid();
+    if (m_gridScroll) {
+        m_gridScroll->horizontalScrollBar()->setValue(h);
+        m_gridScroll->verticalScrollBar()->setValue(v);
+    }
+    actualizarBarraEdicion();
 }
 
 void ScheduleGridDialog::empujarDeshacer()
@@ -346,11 +479,14 @@ void ScheduleGridDialog::aplicarPlan(const ScheduleEditing::Plan& plan)
     rebuildLegend();
     emitModified();
     actualizarBarraEdicion();
+    persistir();
 }
 
 void ScheduleGridDialog::agregarClase()
 {
-    ScheduleBlockDialog dialogo(m_data, currentRef(), {}, 0, 0, true,
+    const int dia = m_seleccionDia > 0 ? m_seleccionDia : 1;
+    const int franja = m_seleccionSlot >= 0 ? m_seleccionSlot : 0;
+    ScheduleBlockDialog dialogo(m_data, currentRef(), {}, dia, franja, true,
                                 catalogos(), this);
     if (dialogo.exec() != QDialog::Accepted)
         return;
@@ -439,7 +575,14 @@ void ScheduleGridDialog::abrirEditor(int day, int slot)
     m_seleccionDia = day;
     m_seleccionSlot = slot;
     actualizarBarraEdicion();
-    editarClase();
+
+    const ScheduleModel::Block bloque =
+        ScheduleModel::getBlock(ScheduleModel::scheduleOf(m_data, currentRef()),
+                                day, slot);
+    if (bloque.isEmpty())
+        agregarClase();
+    else
+        editarClase();
 }
 
 void ScheduleGridDialog::deshacer()
@@ -454,6 +597,45 @@ void ScheduleGridDialog::deshacer()
     rebuildLegend();
     emitModified();
     actualizarBarraEdicion();
+    persistir();
+}
+
+bool ScheduleGridDialog::persistir()
+{
+    if (!documentoModificado())
+        return true;
+
+    QString ruta = m_rutaArchivo;
+    if (ruta.isEmpty()) {
+        QString directorio =
+            QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        if (directorio.isEmpty())
+            directorio = QDir::homePath();
+        directorio += QStringLiteral("/schedules");
+        QDir().mkpath(directorio);
+        ruta = QFileDialog::getSaveFileName(
+            this, QStringLiteral("Guardar horario"),
+            directorio + QStringLiteral("/horario_editado.json"),
+            QStringLiteral("Horario JSON (*.json)"));
+        if (ruta.isEmpty())
+            return false;
+        if (!ruta.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive))
+            ruta += QStringLiteral(".json");
+    }
+
+    const auto resultado = HorarioArchivo::guardar(ruta, m_data, !m_respaldoHecho);
+    if (!resultado.ok) {
+        QMessageBox::warning(this, QStringLiteral("No se pudo guardar"),
+                             resultado.error);
+        return false;
+    }
+
+    m_rutaArchivo = ruta;
+    m_respaldoHecho = true;
+    m_ultimoGuardado = m_data;
+    actualizarBarraEdicion();
+    emit scheduleSaved(m_data, m_rutaArchivo);
+    return true;
 }
 
 bool ScheduleGridDialog::guardarCambios()
@@ -608,6 +790,7 @@ QFrame* ScheduleGridDialog::createBlockCell(int day, int slot, const ScheduleMod
                                            int span, const QString& rangoHoras)
 {
     const Palette p = current();
+    const bool seleccionada = (day == m_seleccionDia && slot == m_seleccionSlot);
 
     QFrame* cell = new QFrame(m_gridHost);
     cell->setObjectName("BlockCell");
@@ -626,11 +809,18 @@ QFrame* ScheduleGridDialog::createBlockCell(int day, int slot, const ScheduleMod
 
     if (block.isEmpty()) {
         cell->setCursor(Qt::ArrowCursor);
-        cell->setStyleSheet(QString(
-            "#BlockCell { background-color:%1; border:1px dashed %2; border-radius:10px; }"
-            "#BlockCell:hover { background-color:%3; border-color:%4; }")
-            .arg(p.surface2, p.border, p.surface3, p.borderStrong));
-        auto* dash = new QLabel("—", cell);
+        if (seleccionada) {
+            cell->setStyleSheet(QString(
+                "#BlockCell { background-color:%1; border:2px solid %2; border-radius:10px; }"
+                "#BlockCell:hover { background-color:%3; border-color:%2; }")
+                .arg(p.surface2, p.accent, p.surface3));
+        } else {
+            cell->setStyleSheet(QString(
+                "#BlockCell { background-color:%1; border:1px dashed %2; border-radius:10px; }"
+                "#BlockCell:hover { background-color:%3; border-color:%4; }")
+                .arg(p.surface2, p.border, p.surface3, p.borderStrong));
+        }
+        auto* dash = new QLabel(seleccionada ? QStringLiteral("＋") : QStringLiteral("—"), cell);
         dash->setAttribute(Qt::WA_TransparentForMouseEvents, true);
         dash->setAlignment(Qt::AlignCenter);
         dash->setStyleSheet(QString("color:%1; font-size:13px; background:transparent;")
@@ -668,6 +858,13 @@ QFrame* ScheduleGridDialog::createBlockCell(int day, int slot, const ScheduleMod
             "#BlockCell:hover { background-color:%3; border-color:%2; }")
             .arg(base.name(), borde.name(), hover.name()));
         cell->setToolTip(mensajes.join(QStringLiteral("\n")));
+    }
+
+    if (seleccionada) {
+        cell->setStyleSheet(QString(
+            "#BlockCell { background-color:%1; border:3px solid %2; border-radius:10px; }"
+            "#BlockCell:hover { background-color:%3; border-color:%2; }")
+            .arg(base.name(), p.accent, hover.name()));
     }
 
     // Materia
@@ -996,21 +1193,26 @@ bool ScheduleGridDialog::eventFilter(QObject* watched, QEvent* event)
 
     switch (event->type()) {
     case QEvent::MouseButtonPress: {
-        if (cell && cell->property("hasBlock").toBool()) {
+        if (cell) {
             auto* me = static_cast<QMouseEvent*>(event);
             if (me->button() == Qt::LeftButton) {
                 m_seleccionDia = cell->property("day").toInt();
                 m_seleccionSlot = cell->property("slot").toInt();
                 actualizarBarraEdicion();
-                m_pressPos = me->pos();
-                m_pressCell = cell;
-                m_maybeDrag = true;
+                if (cell->property("hasBlock").toBool()) {
+                    m_pressPos = me->pos();
+                    m_pressCell = cell;
+                    m_maybeDrag = true;
+                } else {
+                    m_maybeDrag = false;
+                    m_pressCell = nullptr;
+                }
             }
         }
         break;
     }
     case QEvent::MouseButtonDblClick: {
-        if (cell && cell->property("hasBlock").toBool()) {
+        if (cell) {
             const int day = cell->property("day").toInt();
             const int slot = cell->property("slot").toInt();
             m_seleccionDia = day;
@@ -1019,6 +1221,7 @@ bool ScheduleGridDialog::eventFilter(QObject* watched, QEvent* event)
             m_pressCell = nullptr;
             actualizarBarraEdicion();
             QTimer::singleShot(0, this, [this, day, slot]() {
+                seleccionarFranja(day, slot);
                 abrirEditor(day, slot);
             });
             return true;
@@ -1039,10 +1242,20 @@ bool ScheduleGridDialog::eventFilter(QObject* watched, QEvent* event)
         }
         break;
     }
-    case QEvent::MouseButtonRelease:
+    case QEvent::MouseButtonRelease: {
+        const bool clicSinArrastre = m_maybeDrag;
+        const bool celdaVacia = cell && !cell->property("hasBlock").toBool();
+        const int day = m_seleccionDia;
+        const int slot = m_seleccionSlot;
         m_maybeDrag = false;
         m_pressCell = nullptr;
+        if (clicSinArrastre || celdaVacia) {
+            QTimer::singleShot(0, this, [this, day, slot]() {
+                seleccionarFranja(day, slot);
+            });
+        }
         break;
+    }
     case QEvent::DragEnter: {
         auto* de = static_cast<QDragEnterEvent*>(event);
         if (de->mimeData()->hasFormat(kDragMime)) {
@@ -1200,6 +1413,7 @@ void ScheduleGridDialog::moveBlock(int fromDay, int fromSlot, int toDay, int toS
     onScheduleChanged();
     emitModified();
     actualizarBarraEdicion();
+    persistir();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1257,7 +1471,12 @@ void ScheduleGridDialog::applyStyles()
         "#EditSaveBtn { background-color: @SUCCESS@; color: #FFFFFF; border: none;"
         "  border-radius: 9px; padding: 7px 14px; font-size: 13px; font-weight: 700; }"
         "#EditSaveBtn:disabled { color: @SUBTLE@; background-color: @SURF2@; border: 1px solid @BORDER@; }"
-        "#EditStatus { background: transparent; }"
+        "#EditStatus, #EditSelection { background: transparent; }"
+        "#EditCloseBtn { background-color: @SURFACE@; color: @MUTED@; border: 1px solid @BORDER@;"
+        "  border-radius: 9px; padding: 7px 12px; font-size: 13px; font-weight: 600; }"
+        "#EditCloseBtn:hover { color: @TEXT@; background-color: @SURF2@; border-color: @BORDERSTRONG@; }"
+        "#ConflictosPanel { background-color: @SURF2@; border: 1px solid @BORDER@; border-radius: 8px; }"
+        "#ConflictosList { background: transparent; border: none; }"
 
         "#GridScroll, #NavScroll { background: transparent; border: none; }"
 

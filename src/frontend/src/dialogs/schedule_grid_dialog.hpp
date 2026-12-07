@@ -37,6 +37,7 @@ class QTimer;
 class QWidget;
 class QMouseEvent;
 class QPushButton;
+class QListWidget;
 
 class ScheduleGridDialog : public QDialog
 {
@@ -67,6 +68,11 @@ public:
     /// Archivo JSON del horario; vacío si el documento no vino de disco.
     void setArchivo(const QString& ruta);
     QString archivo() const { return m_rutaArchivo; }
+
+    /// Selecciona una franja (aunque esté vacía) y refresca la rejilla/barra.
+    void seleccionarFranja(int dia, int slot);
+    int diaSeleccionado() const { return m_seleccionDia; }
+    int franjaSeleccionada() const { return m_seleccionSlot; }
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -105,8 +111,11 @@ private:
 
     // ─── Edición manual ───────────────────────────────────────────────────
     QWidget* buildEditBar(QWidget* parent);
+    QWidget* buildConflictosPanel(QWidget* parent);
     void     actualizarBarraEdicion();
     void     actualizarConflictos();
+    void     rebuildConflictosPanel();
+    bool     persistir();
     ScheduleEditing::Catalogos catalogos() const;
     QVector<ScheduleEditing::Conflicto> conflictosEn(const QString& seccion,
                                                      int day, int slot) const;
@@ -167,5 +176,10 @@ private:
     QPushButton* m_btnEliminar = nullptr;
     QPushButton* m_btnDeshacer = nullptr;
     QPushButton* m_btnGuardar = nullptr;
+    QPushButton* m_btnCerrar = nullptr;
     QLabel*      m_lblEstado = nullptr;
+    QLabel*      m_lblSeleccion = nullptr;
+    QFrame*      m_conflictosPanel = nullptr;
+    QLabel*      m_conflictosTitulo = nullptr;
+    QListWidget* m_conflictosLista = nullptr;
 };

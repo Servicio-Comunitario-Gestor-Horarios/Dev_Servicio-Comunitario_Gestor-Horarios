@@ -1,6 +1,7 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QLabel>
 #include <QPushButton>
 #include <QTemporaryDir>
 #include <QTest>
@@ -87,7 +88,10 @@ class TestScheduleEditorIntegration : public QObject
 private slots:
     void moverYSincronizarDocente()
     {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
         DialogoTurnos dialogo(root());
+        dialogo.setArchivo(dir.filePath(QStringLiteral("horario.json")));
         dialogo.moveBlock(1, 0, 2, 0);
 
         const QJsonObject doc = dialogo.documento();
@@ -139,12 +143,7 @@ private slots:
         dialogo.setArchivo(ruta);
         dialogo.moveBlock(1, 0, 2, 0);
 
-        auto* guardar = dialogo.findChild<QPushButton*>(
-            QStringLiteral("EditSaveBtn"));
-        QVERIFY(guardar);
-        QVERIFY(guardar->isEnabled());
-        guardar->click();
-
+        // El movimiento se autoguarda: el archivo ya existe sin pulsar Guardar.
         QVERIFY(QFile::exists(ruta));
 
         QString error;
@@ -156,6 +155,34 @@ private slots:
             ScheduleModel::scheduleOf(guardado, seccion);
         QCOMPARE(ScheduleModel::getBlock(schedSeccion, 2, 0).materia,
                  QStringLiteral("Matemática"));
+
+        // Tras el autoguardado no quedan cambios pendientes.
+        auto* guardar = dialogo.findChild<QPushButton*>(
+            QStringLiteral("EditSaveBtn"));
+        QVERIFY(guardar);
+        QVERIFY(!guardar->isEnabled());
+    }
+
+    void seleccionarFranjaVacia()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        DialogoTurnos dialogo(root());
+        dialogo.setArchivo(dir.filePath(QStringLiteral("horario.json")));
+
+        dialogo.seleccionarFranja(1, 2);
+        QCOMPARE(dialogo.diaSeleccionado(), 1);
+        QCOMPARE(dialogo.franjaSeleccionada(), 2);
+
+        auto* seleccion = dialogo.findChild<QLabel*>(
+            QStringLiteral("EditSelection"));
+        QVERIFY(seleccion);
+        QVERIFY2(seleccion->text().contains(QStringLiteral("Franja vacía")),
+                 qPrintable(seleccion->text()));
+
+        auto* cerrar = dialogo.findChild<QPushButton*>(
+            QStringLiteral("EditCloseBtn"));
+        QVERIFY(cerrar);
     }
 };
 
