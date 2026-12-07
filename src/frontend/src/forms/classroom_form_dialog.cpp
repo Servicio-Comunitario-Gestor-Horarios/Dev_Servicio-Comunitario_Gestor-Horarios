@@ -70,6 +70,7 @@ ClassroomFormDialog::ClassroomFormDialog(QWidget *parent) : QDialog(parent) {
                                      "QPushButton { background-color: white; border: 1px solid #d1d5db; border-radius: 6px; padding: 10px 20px; color: #374151; font-weight: bold; } QPushButton:hover { background-color: #f3f4f6; }"
                                  );
     botonCancelar->setCursor(Qt::PointingHandCursor);
+    botonCancelar->setAutoDefault(false);
 
     botonGuardar = new QPushButton("Guardar", this);
     botonGuardar->setStyleSheet(isDark ?
@@ -77,6 +78,7 @@ ClassroomFormDialog::ClassroomFormDialog(QWidget *parent) : QDialog(parent) {
                                     "QPushButton { background-color: #1a237e; border: none; border-radius: 6px; padding: 10px 20px; color: white; font-weight: bold; } QPushButton:hover { background-color: #283593; }"
                                 );
     botonGuardar->setCursor(Qt::PointingHandCursor);
+    botonGuardar->setDefault(true);
 
     QFormLayout *formLayout = new QFormLayout();
     formLayout->setSpacing(15);
@@ -146,7 +148,7 @@ void ClassroomFormDialog::guardarAula() {
     emit aulaGuardada(campoNombre->text().trimmed(), campoCapacidad->value(),
                       campoEdificio->text().trimmed(), campoPiso->text().trimmed(),
                       idTipoAula);
-    accept();
+    // La vista cierra el diálogo solo si el aula se guardó correctamente.
 }
 
 } // namespace gestor::frontend::forms

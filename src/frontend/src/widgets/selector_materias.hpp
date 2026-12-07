@@ -15,6 +15,8 @@
 #include <QStringList>
 
 class QAbstractButton;
+class QListWidget;
+class QLineEdit;
 
 /**
  * @brief Botón de celda que resume las materias suplentes elegidas.
@@ -33,6 +35,8 @@ public:
     void setDisponibles(const QStringList& materias);
     /// Selección actual; se refleja en el texto del botón.
     void setSeleccion(const QStringList& materias);
+    /// Docente al que pertenece la selección (se muestra en el diálogo).
+    void setDocente(const QString& docente) { m_docente = docente; }
 
     /// Materias elegidas.
     QStringList seleccion() const { return m_seleccion; }
@@ -47,6 +51,7 @@ private:
 
     QStringList m_disponibles;
     QStringList m_seleccion;
+    QString m_docente;
 };
 
 /**
@@ -64,11 +69,13 @@ public:
                            const QStringList& seleccionadas,
                            QWidget* parent = nullptr,
                            const QString& titulo = QString(),
-                           const QString& ayuda = QString());
+                           const QString& ayuda = QString(),
+                           const QString& docente = QString());
 
     /// Materias marcadas al aceptar (o al consultar en cualquier momento).
     QStringList seleccionadas() const;
 
 private:
-    QList<QAbstractButton*> m_botones;
+    QListWidget* m_lista = nullptr;
+    QLineEdit* m_buscar = nullptr;
 };

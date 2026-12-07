@@ -27,6 +27,7 @@
 
 #include "services/generacion_tipos.hpp"
 
+#include "backend/services/ServicioCursos.hpp"
 #include "backend/services/proyeccion_preferencias.hpp"
 
 class QCheckBox;
@@ -104,6 +105,15 @@ private:
     void poblarPlanes();
     void poblarCursos();
     void poblarDocentes();
+
+    /// Guarda turno y aula fija de la fila de curso indicada.
+    void guardarCursoDeFila(int fila);
+    /// Refresca solo las aulas de los cursos tras una autoasignación.
+    void sincronizarAulasDesdeNucleo();
+    /// Muestra cuántos cursos siguen sin aula fija.
+    void actualizarEstadoAulasFijas();
+    /// Reparte aulas generales libres. Devuelve false si queda algún curso sin aula.
+    bool completarAulasFijas(bool silencioso);
     /// Reúne los años de los cursos y las materias existentes (para los selectores).
     void poblarCatalogos();
 
@@ -135,6 +145,7 @@ private:
     QPushButton* m_btnCargarPreset = nullptr;
     QPushButton* m_btnGuardarPreset = nullptr;
     QPushButton* m_btnSugerirHoras = nullptr;
+    QLabel* m_lblAulasFijas = nullptr;
     QLabel* m_lblEstado = nullptr;
     QProgressBar* m_progreso = nullptr;
 
@@ -156,6 +167,8 @@ private:
     QStringList m_planesCodigos;
     QStringList m_turnosNombres;
     QStringList m_cursosNombres;
+    QVector<int> m_cursosIds;              ///< Id de cada fila de la tabla de cursos.
+    QVector<CursoDTO> m_cursosDatos;       ///< Curso de cada fila (identidad persistida).
     QStringList m_docentesNombres;
     QStringList m_docentesIds;         ///< Id de cada fila de la tabla de docentes.
     QSet<QString> m_docentesAjustados; ///< Filas con valores propios (manuales o de un preset).

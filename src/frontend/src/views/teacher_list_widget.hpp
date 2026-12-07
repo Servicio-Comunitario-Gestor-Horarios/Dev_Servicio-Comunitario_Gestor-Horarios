@@ -29,6 +29,8 @@ class NucleoDatos;
 class InternalClient;
 class QTabWidget;
 class QListWidget;
+class QLineEdit;
+class QComboBox;
 
 class TeacherListWidget : public QWidget
 {
@@ -78,6 +80,11 @@ private:
     void seleccionarFilaPorCedula(const QString& cedula);
     bool pedirConfirmacionCambios();
 
+    /// Reconstruye los filtros de turno y plan conservando el valor elegido.
+    void actualizarFiltrosDocentes();
+    /// Oculta las filas que no coinciden con la búsqueda o los filtros.
+    void filtrarDocentes();
+
     bool tieneCambios() const;
     bool celdaDisponible(int fila, int columna) const;
 
@@ -87,6 +94,10 @@ private:
     // Columna izquierda
     QTableWidget* m_table = nullptr;
     QPushButton* m_registerButton = nullptr;
+    QLineEdit* m_buscar = nullptr;
+    QComboBox* m_filtroTurno = nullptr;
+    QComboBox* m_filtroPlan = nullptr;
+    QLabel* m_contadorDocentes = nullptr;
 
     // Columna derecha
     QLabel* m_detalleNombre = nullptr;

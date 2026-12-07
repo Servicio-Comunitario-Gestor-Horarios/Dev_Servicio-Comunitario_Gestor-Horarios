@@ -66,6 +66,7 @@ TeacherFormDialog::TeacherFormDialog(QWidget *parent) : QDialog(parent) {
                                      "QPushButton { background-color: white; border: 1px solid #d1d5db; border-radius: 6px; padding: 10px 20px; color: #374151; font-weight: bold; } QPushButton:hover { background-color: #f3f4f6; }"
                                  );
     botonCancelar->setCursor(Qt::PointingHandCursor);
+    botonCancelar->setAutoDefault(false);
 
     botonGuardar = new QPushButton("Guardar", this);
     botonGuardar->setStyleSheet(isDark ?
@@ -73,6 +74,7 @@ TeacherFormDialog::TeacherFormDialog(QWidget *parent) : QDialog(parent) {
                                     "QPushButton { background-color: #1a237e; border: none; border-radius: 6px; padding: 10px 20px; color: white; font-weight: bold; } QPushButton:hover { background-color: #283593; }"
                                 );
     botonGuardar->setCursor(Qt::PointingHandCursor);
+    botonGuardar->setDefault(true);
 
     // Validadores
     QRegularExpression regexEmail("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,4}$");
@@ -97,8 +99,9 @@ TeacherFormDialog::TeacherFormDialog(QWidget *parent) : QDialog(parent) {
     formLayout->addRow(labelStyle + "Año preferencial (opcional):</span>", comboAnio);
 
     QLabel *ayuda = new QLabel(
-        "Turno, plan y año solo se usan como valores iniciales de la "
-        "configuración del generador de horarios.", this);
+        "Si declaras turno, plan o año, el docente queda limitado a ese ámbito "
+        "durante la generación: no dará clase fuera de su turno ni de su plan "
+        "(restricciones duras). Si los dejas vacíos, no se limitan.", this);
     ayuda->setWordWrap(true);
     ayuda->setStyleSheet(QString("color: %1; font-size: 11px;")
                              .arg(isDark ? "#9ca3af" : "#6b7280"));
@@ -212,7 +215,7 @@ void TeacherFormDialog::guardarProfesor() {
         campoEmail->text().trimmed(),
         campoTelefono->text().trimmed()
         );
-    accept();
+    // La vista cierra el diálogo solo cuando el guardado en la base ha ido bien.
 }
 
 void TeacherFormDialog::cargarDatos(const QString& cedula, const QString& nombre,

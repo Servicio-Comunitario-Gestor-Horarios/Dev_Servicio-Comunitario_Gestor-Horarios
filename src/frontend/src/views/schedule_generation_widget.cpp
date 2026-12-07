@@ -18,6 +18,7 @@
 #include <QHeaderView>
 #include <QJsonDocument>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPalette>
 #include <QProgressBar>
 #include <QPushButton>
@@ -41,6 +42,7 @@
 #include "backend/services/ServicioProfesor.hpp"
 #include "backend/services/ServicioTurnosEventos.hpp"
 #include "backend/solver/config/solver_config.hpp"
+#include "common/tipo_general.hpp"
 
 #include "dialogs/gestion_cursos_dialog.hpp"
 #include "dialogs/schedule_theme.hpp"
@@ -302,6 +304,7 @@ void ScheduleGenerationWidget::recargarConfiguracionAvanzada()
     m_usarAulasFijas = settings.value(QStringLiteral("generacion/aulaFija"), true).toBool();
 
     actualizarResumenParametros();
+    actualizarEstadoAulasFijas();
 }
 
 void ScheduleGenerationWidget::actualizarResumenParametros()
@@ -393,28 +396,35 @@ void ScheduleGenerationWidget::construirUi()
         QFrame* tarjeta = crearTarjeta(QStringLiteral("Cursos"), contenido, contenedor);
 
         contenido->addWidget(crearAyuda(
-            QStringLiteral("Elige el turno, el plan de estudio y el número de estudiantes de "
-                           "cada curso. El solver exige turno y plan; los datos de prueba "
-                           "sembrados dejan el turno sin asignar. Los años y las secciones se "
-                           "crean y eliminan con «Gestionar años y secciones»."),
+            QStringLiteral("Elige el turno, el plan de estudio, el número de estudiantes y el "
+                           "aula fija de cada curso. El solver exige turno y plan; con aulas "
+                           "fijas activas también exige un aula del tipo general. Los años y las "
+                           "secciones se crean y eliminan con «Gestionar años y secciones»."),
             tarjeta));
 
         m_tablaCursos = new QTableWidget(tarjeta);
         m_tablaCursos->setObjectName(QStringLiteral("genTablaCursos"));
-        m_tablaCursos->setColumnCount(4);
+        m_tablaCursos->setColumnCount(5);
         m_tablaCursos->setHorizontalHeaderLabels(
             {QStringLiteral("Curso"), QStringLiteral("Turno"),
-             QStringLiteral("Plan de estudio"), QStringLiteral("Nº estudiantes")});
+             QStringLiteral("Plan de estudio"), QStringLiteral("Nº estudiantes"),
+             QStringLiteral("Aula fija")});
         m_tablaCursos->verticalHeader()->setVisible(false);
         m_tablaCursos->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
         m_tablaCursos->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
         m_tablaCursos->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
         m_tablaCursos->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
+        m_tablaCursos->horizontalHeader()->setSectionResizeMode(4, QHeaderView::ResizeToContents);
         m_tablaCursos->setSelectionMode(QAbstractItemView::NoSelection);
         m_tablaCursos->setEditTriggers(QAbstractItemView::NoEditTriggers);
         m_tablaCursos->setMinimumHeight(180);
         m_tablaCursos->verticalHeader()->setDefaultSectionSize(kAltoFilaControl);
         contenido->addWidget(m_tablaCursos);
+
+        m_lblAulasFijas = new QLabel(tarjeta);
+        m_lblAulasFijas->setObjectName(QStringLiteral("genAulasFijasEstado"));
+        m_lblAulasFijas->setWordWrap(true);
+        contenido->addWidget(m_lblAulasFijas);
 
         auto* botones = new QHBoxLayout();
         auto* btnGestionar = new QPushButton(QStringLiteral("Gestionar años y secciones…"), tarjeta);
@@ -428,6 +438,13 @@ void ScheduleGenerationWidget::construirUi()
             dialog.exec();
         });
         botones->addWidget(btnGestionar);
+
+        auto* btnCompletarAulas = new QPushButton(QStringLiteral("Completar aulas fijas"), tarjeta);
+        btnCompletarAulas->setCursor(Qt::PointingHandCursor);
+        connect(btnCompletarAulas, &QPushButton::clicked, this, [this]() {
+            completarAulasFijas(false);
+        });
+        botones->addWidget(btnCompletarAulas);
 
         auto* btnRecargar = new QPushButton(QStringLiteral("Recargar desde la base"), tarjeta);
         btnRecargar->setCursor(Qt::PointingHandCursor);
@@ -661,6 +678,8 @@ void ScheduleGenerationWidget::poblarCatalogos()
 void ScheduleGenerationWidget::poblarCursos()
 {
     m_cursosNombres.clear();
+    m_cursosIds.clear();
+    m_cursosDatos.clear();
     m_turnosNombres.clear();
     if (!m_tablaCursos)
         return;
@@ -673,6 +692,16 @@ void ScheduleGenerationWidget::poblarCursos()
             m_turnosNombres << turno.nombre;
     }
 
+    QVector<AulaDTO> aulasGenerales;
+    if (const auto aulas = m_nucleo->listarAulas(); aulas.ok) {
+        for (const AulaDTO& aula : aulas.valor) {
+            if (ServicioTiposAula::claveTipo(aula.tipoAula) == tipo_general::clave())
+                aulasGenerales.append(aula);
+        }
+    }
+    std::sort(aulasGenerales.begin(), aulasGenerales.end(),
+              [](const AulaDTO& a, const AulaDTO& b) { return nombreAntes(a.nombre, b.nombre); });
+
     const auto r = m_nucleo->listarCursos();
     if (!r.ok)
         return;
@@ -683,13 +712,15 @@ void ScheduleGenerationWidget::poblarCursos()
         const CursoDTO& curso = cursos[fila];
         const QString nombre = nombreCurso(curso.anio, curso.seccion);
         m_cursosNombres << nombre;
+        m_cursosIds << curso.id;
+        m_cursosDatos << curso;
 
         auto* itemNombre = new QTableWidgetItem(nombre);
         itemNombre->setFlags(itemNombre->flags() & ~Qt::ItemIsEditable);
         m_tablaCursos->setItem(fila, 0, itemNombre);
 
-        // Turno: los cursos del centro se siembran sin turno; el solver exige que
-        // cada curso declare uno (V7), así que se elige aquí (lo aporta el preset).
+        // Turno: el solver exige que cada curso declare uno (V7). Se persiste en
+        // `Cursos.turno` para que la autoasignación de aulas use el mismo dato.
         auto* comboTurno = new QComboBox(m_tablaCursos);
         comboTurno->addItem(QStringLiteral("— Sin turno —"));
         comboTurno->addItems(m_turnosNombres);
@@ -704,11 +735,153 @@ void ScheduleGenerationWidget::poblarCursos()
 
         auto* spin = crearSpin(m_tablaCursos, 1, 500, 30);
         m_tablaCursos->setCellWidget(fila, 3, spin);
+
+        auto* comboAula = new QComboBox(m_tablaCursos);
+        comboAula->addItem(QStringLiteral("— Sin aula —"), -1);
+        for (const AulaDTO& aula : aulasGenerales)
+            comboAula->addItem(aula.nombre, aula.id);
+        const int indiceAula = curso.aula > 0 ? comboAula->findData(curso.aula) : 0;
+        comboAula->setCurrentIndex(indiceAula >= 0 ? indiceAula : 0);
+        m_tablaCursos->setCellWidget(fila, 4, comboAula);
+
+        connect(comboTurno, &QComboBox::currentIndexChanged, this,
+                [this, fila]() { guardarCursoDeFila(fila); });
+        connect(comboAula, &QComboBox::currentIndexChanged, this,
+                [this, fila]() { guardarCursoDeFila(fila); });
     }
+
+    actualizarEstadoAulasFijas();
 
     // Los combos se acaban de crear: aplicarles ya el tema evita que su lista
     // emergente quede con la paleta del sistema.
     estilizarCombos(this, paletaGeneracion());
+}
+
+void ScheduleGenerationWidget::guardarCursoDeFila(int fila)
+{
+    if (!m_nucleo || fila < 0 || fila >= m_cursosIds.size()
+        || fila >= m_cursosDatos.size())
+        return;
+
+    const CursoDTO& curso = m_cursosDatos[fila];
+    QString turno;
+    if (auto* combo = qobject_cast<QComboBox*>(m_tablaCursos->cellWidget(fila, 1))) {
+        if (combo->currentIndex() > 0)
+            turno = combo->currentText().trimmed();
+    }
+
+    int aula = -1;
+    if (auto* combo = qobject_cast<QComboBox*>(m_tablaCursos->cellWidget(fila, 4)))
+        aula = combo->currentData().toInt();
+
+    const auto resultado =
+        m_nucleo->actualizarCurso(m_cursosIds[fila], curso.anio, curso.seccion, turno, aula);
+    if (!resultado.ok) {
+        establecerEstado(
+            QStringLiteral("No se pudo guardar el curso %1: %2")
+                .arg(nombreCurso(curso.anio, curso.seccion), resultado.mensajeError),
+            true);
+        return;
+    }
+
+    m_cursosDatos[fila] = resultado.valor;
+    actualizarEstadoAulasFijas();
+}
+
+void ScheduleGenerationWidget::actualizarEstadoAulasFijas()
+{
+    if (!m_lblAulasFijas)
+        return;
+
+    if (!m_usarAulasFijas) {
+        m_lblAulasFijas->setText(
+            QStringLiteral("Modo de aulas móviles: el aula fija de cada curso se ignora."));
+        return;
+    }
+
+    int sinAula = 0;
+    if (m_tablaCursos) {
+        for (int fila = 0; fila < m_tablaCursos->rowCount(); ++fila) {
+            auto* combo = qobject_cast<QComboBox*>(m_tablaCursos->cellWidget(fila, 4));
+            if (!combo || combo->currentData().toInt() <= 0)
+                ++sinAula;
+        }
+    }
+
+    m_lblAulasFijas->setText(
+        sinAula == 0
+            ? QStringLiteral("Aulas fijas activas: todos los cursos tienen aula asignada.")
+            : QStringLiteral("Aulas fijas activas · %1 curso%2 sin aula. "
+                             "Puedes asignarlas a mano o pulsar «Completar aulas fijas».")
+                  .arg(sinAula)
+                  .arg(sinAula == 1 ? QString() : QStringLiteral("s")));
+}
+
+void ScheduleGenerationWidget::sincronizarAulasDesdeNucleo()
+{
+    if (!m_nucleo || !m_tablaCursos)
+        return;
+
+    const auto cursos = m_nucleo->listarCursos();
+    if (!cursos.ok)
+        return;
+
+    for (const CursoDTO& curso : cursos.valor) {
+        const int fila = m_cursosIds.indexOf(curso.id);
+        if (fila < 0 || fila >= m_cursosDatos.size())
+            continue;
+        m_cursosDatos[fila] = curso;
+        if (auto* combo = qobject_cast<QComboBox*>(m_tablaCursos->cellWidget(fila, 4))) {
+            const QSignalBlocker blocker(combo);
+            const int indice = combo->findData(curso.aula);
+            combo->setCurrentIndex(indice >= 0 ? indice : 0);
+        }
+    }
+    actualizarEstadoAulasFijas();
+}
+
+bool ScheduleGenerationWidget::completarAulasFijas(bool silencioso)
+{
+    if (!m_nucleo || !m_usarAulasFijas)
+        return true;
+
+    const auto resultado = m_nucleo->asignarAulasFijasPendientes();
+    if (!resultado.ok) {
+        QMessageBox::warning(this, QStringLiteral("No se pudieron asignar las aulas"),
+                             resultado.mensajeError);
+        return false;
+    }
+
+    if (resultado.valor.asignadas > 0)
+        sincronizarAulasDesdeNucleo();
+
+    QStringList problemas;
+    if (!resultado.valor.cursosSinTurno.isEmpty()) {
+        problemas << QStringLiteral("Sin turno (asígnalo primero): %1")
+                         .arg(resultado.valor.cursosSinTurno.join(QStringLiteral(", ")));
+    }
+    if (!resultado.valor.cursosSinAula.isEmpty()) {
+        problemas << QStringLiteral("Sin aula general libre en su turno: %1")
+                         .arg(resultado.valor.cursosSinAula.join(QStringLiteral(", ")));
+    }
+
+    if (!problemas.isEmpty()) {
+        QMessageBox::warning(
+            this, QStringLiteral("Faltan aulas fijas"),
+            QStringLiteral("No se pudieron asignar todas las aulas fijas.\n\n%1")
+                .arg(problemas.join(QStringLiteral("\n\n"))));
+        return false;
+    }
+
+    if (!silencioso) {
+        QMessageBox::information(
+            this, QStringLiteral("Aulas fijas"),
+            resultado.valor.asignadas > 0
+                ? QStringLiteral("Se asignaron %1 aulas fijas.")
+                      .arg(resultado.valor.asignadas)
+                : QStringLiteral("Todos los cursos ya tenían aula fija."));
+    }
+    return true;
 }
 
 void ScheduleGenerationWidget::poblarDocentes()
@@ -957,6 +1130,7 @@ void ScheduleGenerationWidget::aplicarOpciones(const GeneracionSolver::OpcionesU
     if (opciones.numSlotsDia > 0 && m_slotsDia <= 0)
         m_slotsDia = opciones.numSlotsDia;
     actualizarResumenParametros();
+    actualizarEstadoAulasFijas();
 
     for (int fila = 0; fila < m_cursosNombres.size(); ++fila) {
         const GeneracionSolver::ParametrosCurso pc =
@@ -1078,6 +1252,11 @@ void ScheduleGenerationWidget::onGenerarClicked()
                                       avisoRelease, true);
     return;
 #endif
+
+    // Antes de generar, completa las aulas fijas que falten con aulas generales
+    // libres del turno de cada curso. Si no se puede, se detiene con el detalle.
+    if (m_usarAulasFijas && !completarAulasFijas(true))
+        return;
 
     const GeneracionSolver::OpcionesUI opciones = leerOpciones();
 

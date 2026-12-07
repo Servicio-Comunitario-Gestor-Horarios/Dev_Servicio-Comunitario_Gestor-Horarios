@@ -1,4 +1,9 @@
+#include <QApplication>
+#include <QComboBox>
+#include <QLineEdit>
+#include <QPushButton>
 #include <QSettings>
+#include <QSignalSpy>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
@@ -8,6 +13,7 @@
 #include <backend/database/DatabaseManager.hpp>
 #include <backend/services/NucleoDatos.hpp>
 
+#include "forms/teacher_form_dialog.hpp"
 #include "services/preferencias_docente_ui.hpp"
 #include "services/rejilla_docente.hpp"
 #include "views/teacher_list_widget.hpp"
@@ -136,6 +142,148 @@ private slots:
 
         QCOMPARE(grid->columnCount(), 3);
         QCOMPARE(grid->horizontalHeaderItem(2)->text(), QStringLiteral("Miércoles"));
+    }
+
+    void formularioDocente_enterDisparaGuardarYNoCancelar()
+    {
+        gestor::frontend::forms::TeacherFormDialog dialogo;
+        dialogo.show();
+        QApplication::processEvents();
+
+        QLineEdit* cedula = nullptr;
+        QLineEdit* nombre = nullptr;
+        QLineEdit* email = nullptr;
+        for (QLineEdit* campo : dialogo.findChildren<QLineEdit*>()) {
+            if (campo->placeholderText().contains(QStringLiteral("Solo números")))
+                cedula = campo;
+            else if (campo->placeholderText() == QStringLiteral("Nombre completo"))
+                nombre = campo;
+            else if (campo->placeholderText().contains(QStringLiteral("correo@")))
+                email = campo;
+        }
+        QVERIFY(cedula && nombre && email);
+        cedula->setText(QStringLiteral("12345678"));
+        nombre->setText(QStringLiteral("Ana Pérez"));
+        email->setText(QStringLiteral("ana@test.com"));
+
+        QPushButton* guardar = nullptr;
+        QPushButton* cancelar = nullptr;
+        for (QPushButton* boton : dialogo.findChildren<QPushButton*>()) {
+            if (boton->text() == QStringLiteral("Guardar"))
+                guardar = boton;
+            else if (boton->text() == QStringLiteral("Cancelar"))
+                cancelar = boton;
+        }
+        QVERIFY(guardar && cancelar);
+        QVERIFY(guardar->isDefault());
+        QVERIFY(!cancelar->autoDefault());
+
+        QSignalSpy guardados(
+            &dialogo, &gestor::frontend::forms::TeacherFormDialog::profesorGuardado);
+        dialogo.activateWindow();
+        cedula->setFocus();
+        QApplication::processEvents();
+        QTest::keyClick(cedula, Qt::Key_Return);
+
+        QCOMPARE(guardados.count(), 1);
+        // El formulario no se cierra solo: la vista lo acepta tras guardar en la base.
+        QVERIFY(dialogo.isVisible());
+    }
+
+    void tablaDocentes_columnasTurnoPlanesYFiltros()
+    {
+        PreferenciasDocenteUI::usarOrganizacion(
+            QStringLiteral("LiceoRobertSerraPruebaTabla"),
+            QStringLiteral("GestorHorariosPruebaTabla"));
+        PreferenciasDocenteUI::limpiar();
+
+        int idGeneral = -1;
+        const auto tipos = m_nucleo->listarTiposAula();
+        QVERIFY(tipos.ok);
+        for (const TipoAulaDTO& tipo : tipos.valor) {
+            if (tipo.nombre == QStringLiteral("Aula de estudio"))
+                idGeneral = tipo.id;
+        }
+        QVERIFY(idGeneral > 0);
+
+        auto materia = m_nucleo->crearMateria(QStringLiteral("Matemática"), QString(),
+                                              idGeneral);
+        QVERIFY(materia.ok);
+        QVERIFY(m_nucleo->crearPlanCompleto(
+            QStringLiteral("31059"), QStringLiteral("Plan A"), QString(),
+            {PlanMateriaDTO{materia.valor.id, 1, 4}}).ok);
+        QVERIFY(m_nucleo->crearTurno(QStringLiteral("Tarde"), QTime(13, 0),
+                                     QTime(18, 0), 5).ok);
+
+        QVERIFY(m_nucleo->crearDocente(QStringLiteral("10000001"),
+                                       QStringLiteral("Ana Pérez"),
+                                       QStringLiteral("ana@test.com")).ok);
+        QVERIFY(m_nucleo->crearDocente(QStringLiteral("10000002"),
+                                       QStringLiteral("José Núñez"),
+                                       QStringLiteral("jose@test.com")).ok);
+        QVERIFY(m_nucleo->crearDocente(QStringLiteral("10000003"),
+                                       QStringLiteral("Luis Gómez"),
+                                       QStringLiteral("luis@test.com")).ok);
+        QVERIFY(m_nucleo->asignarMateriaPorNombre(QStringLiteral("10000001"),
+                                                  QStringLiteral("Matemática"),
+                                                  QStringLiteral("31059")));
+        QVERIFY(m_nucleo->asignarMateriaPorNombre(QStringLiteral("10000003"),
+                                                  QStringLiteral("Matemática"),
+                                                  QStringLiteral("31059")));
+
+        PreferenciasDocenteUI::Preferencia manana;
+        manana.turno = QStringLiteral("Mañana");
+        PreferenciasDocenteUI::guardar(QStringLiteral("10000001"), manana);
+        PreferenciasDocenteUI::Preferencia tarde;
+        tarde.turno = QStringLiteral("Tarde");
+        PreferenciasDocenteUI::guardar(QStringLiteral("10000003"), tarde);
+
+        TeacherListWidget widget;
+        widget.setNucleoDatos(m_nucleo.get());
+
+        auto* tabla = widget.findChild<QTableWidget*>(QStringLiteral("TeacherTable"));
+        QVERIFY(tabla);
+        QCOMPARE(tabla->columnCount(), 7);
+        QCOMPARE(tabla->horizontalHeaderItem(4)->text(), QStringLiteral("Turno"));
+        QCOMPARE(tabla->horizontalHeaderItem(5)->text(), QStringLiteral("Planes"));
+
+        const auto filaDe = [tabla](const QString& nombre) {
+            for (int fila = 0; fila < tabla->rowCount(); ++fila) {
+                if (tabla->item(fila, 1) && tabla->item(fila, 1)->text() == nombre)
+                    return fila;
+            }
+            return -1;
+        };
+        const int filaAna = filaDe(QStringLiteral("Ana Pérez"));
+        const int filaJose = filaDe(QStringLiteral("José Núñez"));
+        const int filaLuis = filaDe(QStringLiteral("Luis Gómez"));
+        QVERIFY(filaAna >= 0);
+        QVERIFY(filaJose >= 0);
+        QVERIFY(filaLuis >= 0);
+        QCOMPARE(tabla->item(filaAna, 4)->text(), QStringLiteral("Mañana"));
+        QCOMPARE(tabla->item(filaAna, 5)->text(), QStringLiteral("31059"));
+
+        auto* buscar = widget.findChild<QLineEdit*>(QStringLiteral("TeacherSearch"));
+        QVERIFY(buscar);
+        buscar->setText(QStringLiteral("nunez"));
+        QVERIFY(tabla->isRowHidden(filaAna));
+        QVERIFY(!tabla->isRowHidden(filaJose));
+        QVERIFY(tabla->isRowHidden(filaLuis));
+
+        buscar->clear();
+        auto* filtroTurno =
+            widget.findChild<QComboBox*>(QStringLiteral("TeacherTurnoFilter"));
+        QVERIFY(filtroTurno);
+        const int indiceTarde = filtroTurno->findData(QStringLiteral("Tarde"));
+        QVERIFY(indiceTarde > 0);
+        filtroTurno->setCurrentIndex(indiceTarde);
+        QVERIFY(tabla->isRowHidden(filaAna));
+        QVERIFY(tabla->isRowHidden(filaJose));
+        QVERIFY(!tabla->isRowHidden(filaLuis));
+
+        PreferenciasDocenteUI::limpiar();
+        PreferenciasDocenteUI::usarOrganizacion(QStringLiteral("LiceoRobertSerra"),
+                                                QStringLiteral("GestorHorarios"));
     }
 
     void preferenciasDocente_migraLaClaveAnteriorALaCedulaNormalizada()

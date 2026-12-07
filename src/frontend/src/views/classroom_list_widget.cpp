@@ -252,15 +252,16 @@ void ClassroomListWidget::cargarAulas() {
                                 aula.idTipoAula);
 
             connect(&dialogo, &gestor::frontend::forms::ClassroomFormDialog::aulaGuardada,
-                    this, [this, aulaId](const QString& nNombre, int nCapacidad,
-                                         const QString& nEdificio, const QString& nPiso,
-                                         int nIdTipoAula) {
+                    this, [this, aulaId, &dialogo](const QString& nNombre, int nCapacidad,
+                                                   const QString& nEdificio, const QString& nPiso,
+                                                   int nIdTipoAula) {
                         auto resultado = m_nucleo->actualizarAula(aulaId, nNombre, nCapacidad,
                                                                   nEdificio, nPiso, nIdTipoAula);
                         if (!resultado.ok) {
                             QMessageBox::warning(this, "Error", "No se pudo actualizar el aula: " + resultado.mensajeError);
                         } else {
                             cargarAulas();
+                            dialogo.accept();
                         }
                     });
             dialogo.exec();
@@ -293,14 +294,16 @@ void ClassroomListWidget::abrirFormularioNuevo() {
     gestor::frontend::forms::ClassroomFormDialog dialogo(this);
     dialogo.cargarTiposAula(tipos.valor, idGeneral.valor);
     connect(&dialogo, &gestor::frontend::forms::ClassroomFormDialog::aulaGuardada,
-            this, [this](const QString& nombre, int capacidad, const QString& edificio,
-                         const QString& piso, int idTipoAula) {
+            this, [this, &dialogo](const QString& nombre, int capacidad,
+                                   const QString& edificio, const QString& piso,
+                                   int idTipoAula) {
                 auto resultado = m_nucleo->crearAula(nombre, capacidad, edificio, piso,
                                                      idTipoAula);
                 if (!resultado.ok) {
                     QMessageBox::warning(this, "Error", "No se pudo crear el aula: " + resultado.mensajeError);
                 } else {
                     cargarAulas();
+                    dialogo.accept();
                 }
             });
     dialogo.exec();

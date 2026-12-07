@@ -145,7 +145,7 @@ void GestionCursosDialog::construirUi()
     m_btnAgregar = new QPushButton(QStringLiteral("Agregar"), tarjeta);
     m_btnAgregar->setObjectName(QStringLiteral("cursosPrimario"));
     m_btnAgregar->setCursor(Qt::PointingHandCursor);
-    m_btnAgregar->setAutoDefault(false);
+    m_btnAgregar->setDefault(true);
     m_btnAgregar->setMinimumWidth(110);
     connect(m_btnAgregar, &QPushButton::clicked, this, &GestionCursosDialog::agregarCurso);
 

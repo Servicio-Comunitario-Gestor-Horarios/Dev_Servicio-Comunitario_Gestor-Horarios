@@ -1,10 +1,14 @@
 #include "backend/services/NucleoDatos.hpp"
 
+#include <algorithm>
 #include <QDebug>
+#include <QMap>
 #include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QVariant>
+
+#include "common/tipo_general.hpp"
 
 namespace {
 
@@ -426,6 +430,87 @@ bool NucleoDatos::eliminarCurso(int id) {
         m_pendientes, QStringLiteral("curso"), claveDe(id), TipoOperacion::Baja,
         QStringLiteral("Pendiente de eliminar: curso %1").arg(id),
         [this, id]() { return m_cursos.eliminarCurso(id); });
+}
+
+Resultado<ResumenAulasFijas> NucleoDatos::asignarAulasFijasPendientes() {
+    const auto cursosResultado = m_cursos.listarCursos();
+    if (!cursosResultado.ok)
+        return Resultado<ResumenAulasFijas>::error(cursosResultado.mensajeError);
+
+    const auto aulasResultado = m_aula.listarAulas();
+    if (!aulasResultado.ok)
+        return Resultado<ResumenAulasFijas>::error(aulasResultado.mensajeError);
+
+    const QString claveGeneral = tipo_general::clave();
+    QVector<AulaDTO> generales;
+    for (const AulaDTO& aula : aulasResultado.valor) {
+        if (ServicioTiposAula::claveTipo(aula.tipoAula) == claveGeneral)
+            generales.append(aula);
+    }
+    std::sort(generales.begin(), generales.end(),
+              [](const AulaDTO& a, const AulaDTO& b) { return nombreAntes(a.nombre, b.nombre); });
+
+    QVector<CursoDTO> cursos = cursosResultado.valor;
+    std::sort(cursos.begin(), cursos.end(), [](const CursoDTO& a, const CursoDTO& b) {
+        return cursoAntes(a.anio, a.seccion, b.anio, b.seccion);
+    });
+
+    // Aulas ya usadas por otro curso del mismo turno.
+    QMap<QString, QSet<int>> usadasPorTurno;
+    for (const CursoDTO& curso : cursos) {
+        const QString turno = curso.turno.trimmed();
+        if (curso.aula > 0 && !turno.isEmpty())
+            usadasPorTurno[turno].insert(curso.aula);
+    }
+
+    ResumenAulasFijas resumen;
+
+    if (!m_db.transaction())
+        return Resultado<ResumenAulasFijas>::error(
+            QStringLiteral("No se pudo iniciar la transacción para asignar aulas."));
+
+    for (const CursoDTO& curso : cursos) {
+        if (curso.aula > 0)
+            continue; // ya tiene aula fija
+
+        const QString nombre = nombreCurso(curso.anio, curso.seccion);
+        const QString turno = curso.turno.trimmed();
+        if (turno.isEmpty()) {
+            resumen.cursosSinTurno << nombre;
+            continue;
+        }
+
+        const AulaDTO* elegida = nullptr;
+        for (const AulaDTO& aula : generales) {
+            if (!usadasPorTurno.value(turno).contains(aula.id)) {
+                elegida = &aula;
+                break;
+            }
+        }
+        if (!elegida) {
+            resumen.cursosSinAula << nombre;
+            continue;
+        }
+
+        const auto actualizado =
+            m_cursos.actualizarCurso(curso.id, curso.anio, curso.seccion,
+                                     turno, elegida->id);
+        if (!actualizado.ok) {
+            m_db.rollback();
+            return Resultado<ResumenAulasFijas>::error(actualizado.mensajeError);
+        }
+
+        usadasPorTurno[turno].insert(elegida->id);
+        ++resumen.asignadas;
+    }
+
+    if (!m_db.commit()) {
+        m_db.rollback();
+        return Resultado<ResumenAulasFijas>::error(
+            QStringLiteral("No se pudieron confirmar las aulas asignadas."));
+    }
+
+    return Resultado<ResumenAulasFijas>::exito(resumen);
 }
 
 // ─── Turnos y eventos ──────────────────────────────────────────────────────

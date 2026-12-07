@@ -1,3 +1,4 @@
+#include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QString>
@@ -335,6 +336,76 @@ private slots:
 
         // Actualizar con aula inexistente se rechaza.
         QVERIFY(!m_nucleo->actualizarCurso(creado.valor.id, 4, "A", QString(), 99999).ok);
+    }
+
+    void cursos_asignarAulasFijasPendientes_reparteYRespetaUsadas()
+    {
+        QVERIFY(m_nucleo->crearTurno("Mañana", QTime(7, 0), QTime(12, 0), 5).ok);
+        QVERIFY(m_nucleo->crearTurno("Tarde", QTime(13, 0), QTime(18, 0), 5).ok);
+
+        auto a1 = m_nucleo->crearAula("Aula 01", 30, QString(), QString(), m_idTipoAula);
+        auto a2 = m_nucleo->crearAula("Aula 02", 30, QString(), QString(), m_idTipoAula);
+        auto a3 = m_nucleo->crearAula("Aula 03", 30, QString(), QString(), m_idTipoAula);
+        QVERIFY(a1.ok && a2.ok && a3.ok);
+
+        int idCancha = -1;
+        const auto tipos = m_nucleo->listarTiposAula();
+        QVERIFY(tipos.ok);
+        for (const TipoAulaDTO& tipo : tipos.valor)
+            if (tipo.nombre.compare(QStringLiteral("Cancha"), Qt::CaseInsensitive) == 0)
+                idCancha = tipo.id;
+        QVERIFY(idCancha > 0);
+        auto cancha = m_nucleo->crearAula("Cancha", 80, QString(), QString(), idCancha);
+        QVERIFY(cancha.ok);
+
+        // 1ro A ya tiene aula; los demás están pendientes.
+        QVERIFY(m_nucleo->crearCurso(1, "A", "Mañana", a1.valor.id).ok);
+        QVERIFY(m_nucleo->crearCurso(1, "B", "Mañana").ok);
+        QVERIFY(m_nucleo->crearCurso(1, "C", "Tarde").ok);
+        QVERIFY(m_nucleo->crearCurso(1, "D", "Tarde").ok);
+
+        const auto resultado = m_nucleo->asignarAulasFijasPendientes();
+        QVERIFY2(resultado.ok, qPrintable(resultado.mensajeError));
+        QCOMPARE(resultado.valor.asignadas, 3);
+        QVERIFY(resultado.valor.cursosSinTurno.isEmpty());
+        QVERIFY(resultado.valor.cursosSinAula.isEmpty());
+
+        QSet<int> manana;
+        QSet<int> tarde;
+        for (const CursoDTO& curso : m_nucleo->listarCursos().valor) {
+            QVERIFY(curso.aula > 0);
+            QVERIFY(curso.aula != cancha.valor.id);
+            if (curso.turno == QStringLiteral("Mañana"))
+                manana.insert(curso.aula);
+            else if (curso.turno == QStringLiteral("Tarde"))
+                tarde.insert(curso.aula);
+        }
+        QCOMPARE(manana.size(), 2); // 1ro A y 1ro B con aulas distintas
+        QCOMPARE(tarde.size(), 2);  // 1ro C y 1ro D con aulas distintas
+
+        // Segunda pasada: no cambia nada.
+        const auto segunda = m_nucleo->asignarAulasFijasPendientes();
+        QVERIFY(segunda.ok);
+        QCOMPARE(segunda.valor.asignadas, 0);
+    }
+
+    void cursos_asignarAulasFijasPendientes_sinTurnoYSinAula_reporta()
+    {
+        QVERIFY(m_nucleo->crearTurno("Mañana", QTime(7, 0), QTime(12, 0), 5).ok);
+        auto aula = m_nucleo->crearAula("Aula única", 30, QString(), QString(), m_idTipoAula);
+        QVERIFY(aula.ok);
+
+        QVERIFY(m_nucleo->crearCurso(1, "A", "Mañana").ok);
+        QVERIFY(m_nucleo->crearCurso(1, "B", "Mañana").ok);
+        QVERIFY(m_nucleo->crearCurso(1, "C").ok); // sin turno
+
+        const auto resultado = m_nucleo->asignarAulasFijasPendientes();
+        QVERIFY2(resultado.ok, qPrintable(resultado.mensajeError));
+        QCOMPARE(resultado.valor.asignadas, 1);
+        QCOMPARE(resultado.valor.cursosSinTurno.size(), 1);
+        QVERIFY(resultado.valor.cursosSinTurno.first().contains(QStringLiteral("1ro C")));
+        QCOMPARE(resultado.valor.cursosSinAula.size(), 1);
+        QVERIFY(resultado.valor.cursosSinAula.first().contains(QStringLiteral("1ro B")));
     }
 
     // ─── Turnos y eventos ───────────────────────────────────────────────────

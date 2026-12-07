@@ -1,67 +1,42 @@
 #include "widgets/selector_materias.hpp"
 
+#include <QAbstractItemView>
+#include <QColor>
+#include <QFont>
 #include <QFrame>
-#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QScrollArea>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMap>
+#include <QRegularExpression>
 #include <QStyle>
-#include <QStyleOptionButton>
-#include <QStylePainter>
+#include <QVariant>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 #include "dialogs/schedule_theme.hpp"
 
 namespace {
 
-/// Columnas de la rejilla de materias del diálogo.
-constexpr int kColumnasRejilla = 4;
-/// Ancho/alto de referencia de cada celda de la rejilla.
-constexpr int kAnchoMateria = 150;
-constexpr int kAltoMateria = 34;
-
-/**
- * @brief Botón de materia de la rejilla.
- *
- * Se adapta al ancho de su columna (sin forzar el ancho del diálogo) y elide el
- * nombre cuando no cabe; el nombre completo queda en el tooltip.
- */
-class BotonMateria : public QPushButton
+/// Texto sin acentos y en minúsculas para el filtro del diálogo.
+QString normalizarBusqueda(const QString& texto)
 {
-public:
-    BotonMateria(const QString& nombre, QWidget* padre)
-        : QPushButton(nombre, padre)
-    {
-        setCheckable(true);
-        setCursor(Qt::PointingHandCursor);
-        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-        setMinimumWidth(0);
-        setToolTip(nombre);
-    }
+    QString normalizado = texto.normalized(QString::NormalizationForm_D);
+    normalizado.remove(QRegularExpression(QStringLiteral("[\\x{0300}-\\x{036F}]")));
+    return normalizado.toCaseFolded().trimmed();
+}
 
-    QSize sizeHint() const override { return QSize(kAnchoMateria, kAltoMateria); }
-    QSize minimumSizeHint() const override { return QSize(70, kAltoMateria); }
-
-protected:
-    void paintEvent(QPaintEvent* /*evento*/) override
-    {
-        QStylePainter pintor(this);
-        QStyleOptionButton opcion;
-        initStyleOption(&opcion);
-
-        const QString nombre = opcion.text;
-        opcion.text.clear();
-        pintor.drawControl(QStyle::CE_PushButton, opcion);
-
-        QStyleOptionButton caja;
-        initStyleOption(&caja);
-        const QRect interior = style()->subElementRect(QStyle::SE_PushButtonContents, &caja, this);
-        const QString elidido =
-            fontMetrics().elidedText(nombre, Qt::ElideRight, interior.width() - 2);
-        pintor.drawItemText(interior, Qt::AlignCenter, opcion.palette, isEnabled(), elidido,
-                            QPalette::ButtonText);
-    }
-};
+/// Separa una etiqueta «Materia — plan» en sus dos partes.
+QPair<QString, QString> partirEtiqueta(const QString& etiqueta)
+{
+    const int separador = etiqueta.lastIndexOf(QStringLiteral(" — "));
+    if (separador < 0)
+        return {etiqueta, QString()};
+    return {etiqueta.left(separador),
+            etiqueta.mid(separador + 3).trimmed()};
+}
 
 } // namespace
 
@@ -90,7 +65,8 @@ void BotonMateriasSuplentes::setSeleccion(const QStringList& materias)
 
 void BotonMateriasSuplentes::abrirSelector()
 {
-    SelectorMateriasDialog dialogo(m_disponibles, m_seleccion, this);
+    SelectorMateriasDialog dialogo(m_disponibles, m_seleccion, this, QString(), QString(),
+                                   m_docente);
     if (dialogo.exec() != QDialog::Accepted)
         return;
     const QStringList elegidas = dialogo.seleccionadas();
@@ -121,14 +97,16 @@ SelectorMateriasDialog::SelectorMateriasDialog(const QStringList& disponibles,
                                                const QStringList& seleccionadas,
                                                QWidget* parent,
                                                const QString& titulo,
-                                               const QString& ayuda)
+                                               const QString& ayuda,
+                                               const QString& docente)
     : QDialog(parent)
 {
     const ScheduleTheme::Palette p = ScheduleTheme::current();
 
     setWindowTitle(titulo.isEmpty() ? QStringLiteral("Materias suplentes") : titulo);
     setModal(true);
-    resize(700, 480);
+    resize(780, 580);
+    setMinimumSize(560, 440);
 
     auto* raiz = new QVBoxLayout(this);
     raiz->setContentsMargins(0, 0, 0, 0);
@@ -138,13 +116,21 @@ SelectorMateriasDialog::SelectorMateriasDialog(const QStringList& disponibles,
     tarjeta->setObjectName(QStringLiteral("selCard"));
     auto* cuerpo = new QVBoxLayout(tarjeta);
     cuerpo->setContentsMargins(24, 20, 24, 20);
-    cuerpo->setSpacing(12);
+    cuerpo->setSpacing(10);
 
     auto* tituloLabel = new QLabel(titulo.isEmpty() ? QStringLiteral("Materias suplentes")
                                                     : titulo,
                                    tarjeta);
     tituloLabel->setObjectName(QStringLiteral("selTitulo"));
     cuerpo->addWidget(tituloLabel);
+
+    if (!docente.trimmed().isEmpty()) {
+        auto* docenteLabel =
+            new QLabel(QStringLiteral("Docente: %1").arg(docente.trimmed()), tarjeta);
+        docenteLabel->setObjectName(QStringLiteral("selDocente"));
+        docenteLabel->setWordWrap(true);
+        cuerpo->addWidget(docenteLabel);
+    }
 
     auto* ayudaLabel = new QLabel(
         ayuda.isEmpty()
@@ -156,42 +142,118 @@ SelectorMateriasDialog::SelectorMateriasDialog(const QStringList& disponibles,
     ayudaLabel->setWordWrap(true);
     cuerpo->addWidget(ayudaLabel);
 
+    m_buscar = new QLineEdit(tarjeta);
+    m_buscar->setObjectName(QStringLiteral("selBuscar"));
+    m_buscar->setPlaceholderText(QStringLiteral("Filtrar por materia o plan…"));
+    m_buscar->setClearButtonEnabled(true);
+    cuerpo->addWidget(m_buscar);
+
+    m_lista = new QListWidget(tarjeta);
+    m_lista->setObjectName(QStringLiteral("selLista"));
+    m_lista->setSelectionMode(QAbstractItemView::NoSelection);
+    m_lista->setWordWrap(true);
+    m_lista->setAlternatingRowColors(false);
+    cuerpo->addWidget(m_lista, 1);
+
     auto* contador = new QLabel(tarjeta);
     contador->setObjectName(QStringLiteral("selContador"));
+    cuerpo->addWidget(contador);
 
-    auto* desplazable = new QScrollArea(tarjeta);
-    desplazable->setObjectName(QStringLiteral("selScroll"));
-    desplazable->setWidgetResizable(true);
-    desplazable->setFrameShape(QFrame::NoFrame);
-
-    auto* rejillaHost = new QWidget(desplazable);
-    rejillaHost->setObjectName(QStringLiteral("selRejilla"));
-    auto* rejilla = new QGridLayout(rejillaHost);
-    rejilla->setContentsMargins(2, 2, 2, 2);
-    rejilla->setHorizontalSpacing(8);
-    rejilla->setVerticalSpacing(8);
+    struct Grupo {
+        QListWidgetItem* cabecera = nullptr;
+        QVector<QListWidgetItem*> hijos;
+    };
+    QVector<Grupo> grupos;
 
     if (disponibles.isEmpty()) {
-        auto* vacio = new QLabel(
-            QStringLiteral("No hay materias registradas en la base de datos."), rejillaHost);
-        vacio->setObjectName(QStringLiteral("selAyuda"));
-        vacio->setWordWrap(true);
-        rejilla->addWidget(vacio, 0, 0, 1, kColumnasRejilla);
+        auto* vacio = new QListWidgetItem(
+            QStringLiteral("No hay materias registradas en la base de datos."), m_lista);
+        vacio->setFlags(Qt::NoItemFlags);
+        vacio->setForeground(QColor(p.textMuted));
     } else {
-        for (int i = 0; i < disponibles.size(); ++i) {
-            auto* boton = new BotonMateria(disponibles[i], rejillaHost);
-            boton->setObjectName(QStringLiteral("selMateria"));
-            boton->setChecked(seleccionadas.contains(disponibles[i]));
-            rejilla->addWidget(boton, i / kColumnasRejilla, i % kColumnasRejilla);
-            m_botones << boton;
+        QStringList planes;
+        QMap<QString, QStringList> porPlan;
+        for (const QString& etiqueta : disponibles) {
+            const QString plan = partirEtiqueta(etiqueta).second;
+            if (!planes.contains(plan))
+                planes << plan;
+            porPlan[plan] << etiqueta;
+        }
+
+        std::sort(planes.begin(), planes.end(), [](const QString& a, const QString& b) {
+            if (a.isEmpty())
+                return false;
+            if (b.isEmpty())
+                return true;
+            return a < b;
+        });
+
+        for (const QString& plan : planes) {
+            auto* cabecera = new QListWidgetItem(
+                plan.isEmpty() ? QStringLiteral("Sin plan")
+                               : QStringLiteral("Plan %1").arg(plan),
+                m_lista);
+            cabecera->setFlags(Qt::NoItemFlags);
+            QFont fuente = cabecera->font();
+            fuente.setBold(true);
+            cabecera->setFont(fuente);
+            cabecera->setBackground(QColor(p.surface2));
+            cabecera->setForeground(QColor(p.textMuted));
+
+            Grupo grupo;
+            grupo.cabecera = cabecera;
+            for (const QString& etiqueta : porPlan.value(plan)) {
+                const QString nombre = partirEtiqueta(etiqueta).first;
+                auto* item = new QListWidgetItem(nombre, m_lista);
+                item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable
+                               | Qt::ItemIsUserCheckable);
+                item->setData(Qt::UserRole, etiqueta);
+                item->setToolTip(etiqueta);
+                item->setCheckState(seleccionadas.contains(etiqueta) ? Qt::Checked
+                                                                     : Qt::Unchecked);
+                grupo.hijos << item;
+            }
+            grupos << grupo;
         }
     }
-    for (int col = 0; col < kColumnasRejilla; ++col)
-        rejilla->setColumnStretch(col, 1);
 
-    desplazable->setWidget(rejillaHost);
-    cuerpo->addWidget(desplazable, 1);
-    cuerpo->addWidget(contador);
+    const auto contarTotal = [this]() {
+        int total = 0;
+        for (int i = 0; i < m_lista->count(); ++i) {
+            if (m_lista->item(i)->data(Qt::UserRole).isValid())
+                ++total;
+        }
+        return total;
+    };
+
+    const auto actualizarContador = [this, contador, contarTotal]() {
+        contador->setText(QStringLiteral("%1 de %2 seleccionadas")
+                              .arg(this->seleccionadas().size())
+                              .arg(contarTotal()));
+    };
+    connect(m_lista, &QListWidget::itemChanged, this,
+            [actualizarContador](QListWidgetItem* item) {
+                if (item && item->data(Qt::UserRole).isValid())
+                    actualizarContador();
+            });
+    actualizarContador();
+
+    connect(m_buscar, &QLineEdit::textChanged, this, [grupos](const QString& texto) {
+        const QString buscado = normalizarBusqueda(texto);
+        for (const Grupo& grupo : grupos) {
+            bool algunoVisible = false;
+            for (QListWidgetItem* item : grupo.hijos) {
+                const bool visible = buscado.isEmpty()
+                    || normalizarBusqueda(item->text()).contains(buscado)
+                    || normalizarBusqueda(grupo.cabecera->text()).contains(buscado)
+                    || normalizarBusqueda(item->data(Qt::UserRole).toString())
+                           .contains(buscado);
+                item->setHidden(!visible);
+                algunoVisible = algunoVisible || visible;
+            }
+            grupo.cabecera->setHidden(!algunoVisible);
+        }
+    });
 
     auto* pie = new QHBoxLayout();
     pie->setSpacing(10);
@@ -199,10 +261,12 @@ SelectorMateriasDialog::SelectorMateriasDialog(const QStringList& disponibles,
     limpiar->setObjectName(QStringLiteral("selLimpiar"));
     limpiar->setCursor(Qt::PointingHandCursor);
     limpiar->setMinimumHeight(36);
+    limpiar->setAutoDefault(false);
     auto* cancelar = new QPushButton(QStringLiteral("Cancelar"), tarjeta);
     cancelar->setObjectName(QStringLiteral("selCancelar"));
     cancelar->setCursor(Qt::PointingHandCursor);
     cancelar->setMinimumHeight(36);
+    cancelar->setAutoDefault(false);
     auto* aceptar = new QPushButton(QStringLiteral("Aceptar"), tarjeta);
     aceptar->setObjectName(QStringLiteral("selAceptar"));
     aceptar->setCursor(Qt::PointingHandCursor);
@@ -216,18 +280,12 @@ SelectorMateriasDialog::SelectorMateriasDialog(const QStringList& disponibles,
 
     raiz->addWidget(tarjeta);
 
-    auto actualizarContador = [this, contador, disponibles]() {
-        contador->setText(QStringLiteral("%1 de %2 seleccionadas")
-                              .arg(this->seleccionadas().size())
-                              .arg(disponibles.size()));
-    };
-    for (QAbstractButton* boton : m_botones)
-        connect(boton, &QAbstractButton::toggled, this, [actualizarContador]() { actualizarContador(); });
-    actualizarContador();
-
     connect(limpiar, &QPushButton::clicked, this, [this]() {
-        for (QAbstractButton* boton : m_botones)
-            boton->setChecked(false);
+        for (int i = 0; i < m_lista->count(); ++i) {
+            QListWidgetItem* item = m_lista->item(i);
+            if (item->data(Qt::UserRole).isValid())
+                item->setCheckState(Qt::Unchecked);
+        }
     });
     connect(cancelar, &QPushButton::clicked, this, &QDialog::reject);
     connect(aceptar, &QPushButton::clicked, this, &QDialog::accept);
@@ -235,15 +293,15 @@ SelectorMateriasDialog::SelectorMateriasDialog(const QStringList& disponibles,
     setStyleSheet(QString(
         "#selCard { background:%1; border:1px solid %2; border-radius:14px; }"
         "#selTitulo { font-size:17px; font-weight:700; color:%3; }"
+        "#selDocente { font-size:13px; font-weight:600; color:%3; }"
         "#selAyuda { font-size:12px; color:%4; }"
         "#selContador { font-size:12px; color:%4; }"
-        "#selScroll, #selRejilla { background:transparent; border:none; }"
-        "#selMateria {"
-        "  background:%5; color:%3; border:1px solid %2; border-radius:9px;"
-        "  padding:4px 10px; text-align:center;"
-        "}"
-        "#selMateria:hover { border-color:%6; }"
-        "#selMateria:checked { background:%6; color:#FFFFFF; border-color:%6; font-weight:600; }"
+        "#selBuscar { background:%5; color:%3; border:1px solid %2; border-radius:8px;"
+        "  padding:7px 10px; }"
+        "#selLista { background:%1; color:%3; border:1px solid %2; border-radius:10px;"
+        "  padding:6px; }"
+        "#selLista::item { padding:7px 6px; border-radius:6px; }"
+        "#selLista::item:hover { background:%5; }"
         "#selLimpiar, #selCancelar {"
         "  min-width:96px; padding:6px 16px; border-radius:9px;"
         "  border:1px solid %2; background:%5; color:%3; font-weight:600;"
@@ -261,8 +319,13 @@ SelectorMateriasDialog::SelectorMateriasDialog(const QStringList& disponibles,
 QStringList SelectorMateriasDialog::seleccionadas() const
 {
     QStringList marcadas;
-    for (QAbstractButton* boton : m_botones)
-        if (boton->isChecked())
-            marcadas << boton->text();
+    if (!m_lista)
+        return marcadas;
+    for (int i = 0; i < m_lista->count(); ++i) {
+        const QListWidgetItem* item = m_lista->item(i);
+        const QVariant etiqueta = item->data(Qt::UserRole);
+        if (etiqueta.isValid() && item->checkState() == Qt::Checked)
+            marcadas << etiqueta.toString();
+    }
     return marcadas;
 }

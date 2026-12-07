@@ -13,6 +13,8 @@
 #include <QHeaderView>
 #include <QImage>
 #include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QPalette>
 #include <QPushButton>
 #include <QSignalSpy>
@@ -150,19 +152,62 @@ private slots:
                                        {QStringLiteral("Biología")});
         QCOMPARE(dialogo.seleccionadas(), QStringList({QStringLiteral("Biología")}));
 
-        // Un clic marca; el orden devuelto es el de la rejilla, no el de pulsación.
-        QAbstractButton* algebra = nullptr;
-        for (QAbstractButton* boton : dialogo.findChildren<QAbstractButton*>())
-            if (boton->text() == QStringLiteral("Álgebra"))
-                algebra = boton;
+        // Un clic marca; el orden devuelto es el de la lista, no el de pulsación.
+        auto* lista = dialogo.findChild<QListWidget*>(QStringLiteral("selLista"));
+        QVERIFY(lista);
+        QListWidgetItem* algebra = nullptr;
+        for (int i = 0; i < lista->count(); ++i) {
+            if (lista->item(i)->text() == QStringLiteral("Álgebra"))
+                algebra = lista->item(i);
+        }
         QVERIFY(algebra);
-        algebra->click();
+        algebra->setCheckState(Qt::Checked);
         QCOMPARE(dialogo.seleccionadas(),
                  QStringList({QStringLiteral("Álgebra"), QStringLiteral("Biología")}));
 
         // Sin materias disponibles, el diálogo no ofrece nada y no falla.
         SelectorMateriasDialog vacio({}, {});
         QVERIFY(vacio.seleccionadas().isEmpty());
+    }
+
+    void elDialogoDeMateriasSeparaPorPlanYFiltra()
+    {
+        SelectorMateriasDialog dialogo(
+            {QStringLiteral("Matemáticas — 31059"),
+             QStringLiteral("Física — 31060"),
+             QStringLiteral("Química — 31059")},
+            {}, nullptr, QStringLiteral("Materias que dicta"), QString(),
+            QStringLiteral("Ana Pérez"));
+
+        auto* docente = dialogo.findChild<QLabel*>(QStringLiteral("selDocente"));
+        QVERIFY(docente);
+        QVERIFY(docente->text().contains(QStringLiteral("Ana Pérez")));
+        auto* lista = dialogo.findChild<QListWidget*>(QStringLiteral("selLista"));
+        QVERIFY(lista);
+
+        QStringList cabeceras;
+        int materias = 0;
+        for (int i = 0; i < lista->count(); ++i) {
+            const QListWidgetItem* item = lista->item(i);
+            if (!item->data(Qt::UserRole).isValid())
+                cabeceras << item->text();
+            else
+                ++materias;
+        }
+        QVERIFY(cabeceras.contains(QStringLiteral("Plan 31059")));
+        QVERIFY(cabeceras.contains(QStringLiteral("Plan 31060")));
+        QCOMPARE(materias, 3);
+
+        auto* buscar = dialogo.findChild<QLineEdit*>(QStringLiteral("selBuscar"));
+        QVERIFY(buscar);
+        buscar->setText(QStringLiteral("fisica"));
+        int visibles = 0;
+        for (int i = 0; i < lista->count(); ++i) {
+            const QListWidgetItem* item = lista->item(i);
+            if (item->data(Qt::UserRole).isValid() && !item->isHidden())
+                ++visibles;
+        }
+        QCOMPARE(visibles, 1);
     }
 
     // ── Ajustes visuales de la vista ─────────────────────────────────────

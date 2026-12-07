@@ -12,6 +12,7 @@
 
 #include <QSqlDatabase>
 #include <QString>
+#include <QStringList>
 #include <QTime>
 #include <QVector>
 
@@ -31,6 +32,13 @@
 #include "backend/services/ServicioTiposAula.hpp"
 #include "backend/services/ServicioTurnosEventos.hpp"
 #include "backend/services/cascada.hpp"
+
+/// Resultado de repartir aulas fijas entre los cursos que aún no tienen una.
+struct ResumenAulasFijas {
+    int asignadas = 0;              ///< Cursos que recibieron un aula en esta pasada.
+    QStringList cursosSinTurno;     ///< No se pueden asignar sin turno declarado.
+    QStringList cursosSinAula;      ///< No quedan aulas generales libres en su turno.
+};
 
 class NucleoDatos {
 public:
@@ -158,6 +166,10 @@ public:
     Resultado<CursoDTO> actualizarCurso(int id, int anio, const QString& seccion,
                                         const QString& turno = QString(), int aula = -1);
     bool eliminarCurso(int id);
+
+    /// Reparte aulas del tipo general entre los cursos sin aula fija, sin repetir
+    /// aula dentro de un mismo turno. Los cursos sin turno se informan y no se tocan.
+    Resultado<ResumenAulasFijas> asignarAulasFijasPendientes();
 
     // ─── Turnos y eventos ─────────────────────────────────────────────────
 

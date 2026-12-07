@@ -18,13 +18,17 @@
 #include "widgets/selector_materias.hpp"
 
 #include <QApplication>
+#include <QComboBox>
 #include <QFrame>
 #include <QHash>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMap>
 #include <QMessageBox>
+#include <QRegularExpression>
+#include <QSignalBlocker>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -69,6 +73,31 @@ QStringList etiquetasDe(const QVector<MateriaAsignadaDTO>& materias)
         etiquetas << etiquetaMateria(materia);
     etiquetas.sort(Qt::CaseInsensitive);
     return etiquetas;
+}
+
+/// Texto sin acentos y en minúsculas para buscar de forma tolerante.
+QString normalizarBusqueda(const QString& texto)
+{
+    QString normalizado = texto.normalized(QString::NormalizationForm_D);
+    normalizado.remove(QRegularExpression(QStringLiteral("[\\x{0300}-\\x{036F}]")));
+    return normalizado.toCaseFolded().trimmed();
+}
+
+/// Códigos de plan únicos de las materias titulares y suplentes del docente.
+QStringList planesDe(const ProfesorDTO& profe)
+{
+    QStringList planes;
+    const auto agregar = [&planes](const QVector<MateriaAsignadaDTO>& materias) {
+        for (const MateriaAsignadaDTO& materia : materias) {
+            const QString plan = materia.plan.trimmed();
+            if (!plan.isEmpty() && !planes.contains(plan))
+                planes << plan;
+        }
+    };
+    agregar(profe.materias);
+    agregar(profe.materiasSuplentes);
+    planes.sort();
+    return planes;
 }
 
 /// Opciones de materia para el selector: una entrada por cada plan en el que
@@ -241,10 +270,12 @@ void TeacherListWidget::recargarConfiguracion()
         return;
 
     construirRejillas();
+    actualizarFiltrosDocentes();
     if (m_cedulaActual.isEmpty())
         limpiarPanelDocente();
     else
         cargarDocenteActual();
+    filtrarDocentes();
 }
 
 void TeacherListWidget::setupUi()
@@ -287,18 +318,44 @@ void TeacherListWidget::setupUi()
     topSectionLayout->addStretch();
     topSectionLayout->addWidget(m_registerButton, 0, Qt::AlignVCenter);
 
-    m_table = new QTableWidget(0, 6, leftWidget);
+    auto* filtrosLayout = new QHBoxLayout();
+    filtrosLayout->setSpacing(8);
+
+    m_buscar = new QLineEdit(leftWidget);
+    m_buscar->setObjectName(QStringLiteral("TeacherSearch"));
+    m_buscar->setPlaceholderText(
+        QStringLiteral("Buscar por cédula, nombre o email…"));
+    m_buscar->setClearButtonEnabled(true);
+
+    m_filtroTurno = new QComboBox(leftWidget);
+    m_filtroTurno->setObjectName(QStringLiteral("TeacherTurnoFilter"));
+    m_filtroTurno->setMinimumWidth(130);
+
+    m_filtroPlan = new QComboBox(leftWidget);
+    m_filtroPlan->setObjectName(QStringLiteral("TeacherPlanFilter"));
+    m_filtroPlan->setMinimumWidth(120);
+
+    filtrosLayout->addWidget(m_buscar, 1);
+    filtrosLayout->addWidget(m_filtroTurno);
+    filtrosLayout->addWidget(m_filtroPlan);
+
+    m_contadorDocentes = new QLabel(leftWidget);
+    m_contadorDocentes->setObjectName(QStringLiteral("TeacherCount"));
+
+    m_table = new QTableWidget(0, 7, leftWidget);
     m_table->setObjectName(QStringLiteral("TeacherTable"));
     m_table->setHorizontalHeaderLabels(
         {QStringLiteral("Cédula"), QStringLiteral("Nombre"), QStringLiteral("Email"),
-         QStringLiteral("Teléfono"), QStringLiteral("Materias"), QStringLiteral("Acciones")});
+         QStringLiteral("Teléfono"), QStringLiteral("Turno"), QStringLiteral("Planes"),
+         QStringLiteral("Acciones")});
 
     m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     m_table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
     m_table->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
-    m_table->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
+    m_table->horizontalHeader()->setSectionResizeMode(4, QHeaderView::ResizeToContents);
     m_table->horizontalHeader()->setSectionResizeMode(5, QHeaderView::ResizeToContents);
+    m_table->horizontalHeader()->setSectionResizeMode(6, QHeaderView::ResizeToContents);
     m_table->verticalHeader()->setVisible(false);
     m_table->setShowGrid(false);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -306,8 +363,17 @@ void TeacherListWidget::setupUi()
     m_table->verticalHeader()->setDefaultSectionSize(45);
 
     leftLayout->addLayout(topSectionLayout);
-    leftLayout->addSpacing(20);
+    leftLayout->addSpacing(14);
+    leftLayout->addLayout(filtrosLayout);
+    leftLayout->addWidget(m_contadorDocentes);
+    leftLayout->addSpacing(6);
     leftLayout->addWidget(m_table);
+
+    connect(m_buscar, &QLineEdit::textChanged, this, &TeacherListWidget::filtrarDocentes);
+    connect(m_filtroTurno, &QComboBox::currentIndexChanged,
+            this, &TeacherListWidget::filtrarDocentes);
+    connect(m_filtroPlan, &QComboBox::currentIndexChanged,
+            this, &TeacherListWidget::filtrarDocentes);
 
     // ── Columna derecha: pestañas de la ficha ─────────────────────────────
     auto* rightPanel = new QFrame(this);
@@ -634,10 +700,34 @@ void TeacherListWidget::cargarDocentes()
             return item;
         };
 
-        const QStringList listaMaterias = etiquetasDe(profe.materias);
-        const QString txtMaterias = listaMaterias.isEmpty()
-                                        ? QStringLiteral("-")
-                                        : listaMaterias.join(QStringLiteral(", "));
+        const QString turno = PreferenciasDocenteUI::leer(profe.id).turno.trimmed();
+        const QStringList planes = planesDe(profe);
+
+        QStringList listaMaterias = etiquetasDe(profe.materias);
+        const QStringList listaSuplentes = etiquetasDe(profe.materiasSuplentes);
+
+        auto* itemTurno = crearItemCentrado(turno.isEmpty() ? QStringLiteral("—") : turno);
+        if (!turno.isEmpty()) {
+            itemTurno->setToolTip(
+                QStringLiteral("Restricción dura: el docente solo puede dar clase en el "
+                               "turno «%1» (D6).").arg(turno));
+        }
+        m_table->setItem(fila, 4, itemTurno);
+
+        auto* itemPlanes = crearItemCentrado(
+            planes.isEmpty() ? QStringLiteral("—") : planes.join(QStringLiteral(", ")));
+        QString tooltip = planes.isEmpty()
+                              ? QStringLiteral("Sin materias asignadas en ningún plan.")
+                              : QStringLiteral("Planes de sus materias: %1")
+                                    .arg(planes.join(QStringLiteral(", ")));
+        if (!listaMaterias.isEmpty())
+            tooltip += QStringLiteral("\nTitular en: %1")
+                           .arg(listaMaterias.join(QStringLiteral(", ")));
+        if (!listaSuplentes.isEmpty())
+            tooltip += QStringLiteral("\nSuplente en: %1")
+                           .arg(listaSuplentes.join(QStringLiteral(", ")));
+        itemPlanes->setToolTip(tooltip);
+        m_table->setItem(fila, 5, itemPlanes);
 
         m_table->setItem(fila, 0, crearItemCentrado(profe.id));
         m_table->setItem(fila, 1, crearItemCentrado(profe.nombre));
@@ -645,14 +735,6 @@ void TeacherListWidget::cargarDocentes()
         m_table->setItem(fila, 3, crearItemCentrado(profe.telefono.isEmpty()
                                                         ? QStringLiteral("N/A")
                                                         : profe.telefono));
-        m_table->setItem(fila, 4, crearItemCentrado(txtMaterias));
-
-        if (!profe.materiasSuplentes.isEmpty()) {
-            m_table->item(fila, 4)->setToolTip(
-                QStringLiteral("Suplente en: %1")
-                    .arg(etiquetasDe(profe.materiasSuplentes)
-                             .join(QStringLiteral(", "))));
-        }
 
         auto* panelAcciones = new QWidget();
         auto* layoutAcciones = new QHBoxLayout(panelAcciones);
@@ -674,7 +756,7 @@ void TeacherListWidget::cargarDocentes()
 
         connect(btnEliminar, &QPushButton::clicked, this, [this, panelAcciones]() {
             for (int i = 0; i < m_table->rowCount(); ++i) {
-                if (m_table->cellWidget(i, 5) == panelAcciones) {
+                if (m_table->cellWidget(i, 6) == panelAcciones) {
                     eliminarDocente(i);
                     break;
                 }
@@ -682,21 +764,24 @@ void TeacherListWidget::cargarDocentes()
         });
         connect(btnEditar, &QPushButton::clicked, this, [this, panelAcciones]() {
             for (int i = 0; i < m_table->rowCount(); ++i) {
-                if (m_table->cellWidget(i, 5) == panelAcciones) {
+                if (m_table->cellWidget(i, 6) == panelAcciones) {
                     abrirFormularioEditar(i);
                     break;
                 }
             }
         });
 
-        m_table->setCellWidget(fila, 5, panelAcciones);
+        m_table->setCellWidget(fila, 6, panelAcciones);
     }
+
+    actualizarFiltrosDocentes();
 
     if (!seleccion.isEmpty()) {
         seleccionarFilaPorCedula(seleccion);
     } else {
         limpiarPanelDocente();
     }
+    filtrarDocentes();
 
     // Los botones de cada fila se crean al poblar la tabla: aplicar el tema
     // vigente después evita que queden con el estilo por defecto.
@@ -715,6 +800,76 @@ void TeacherListWidget::seleccionarFilaPorCedula(const QString& cedula)
         }
     }
     limpiarPanelDocente();
+}
+
+void TeacherListWidget::actualizarFiltrosDocentes()
+{
+    if (!m_filtroTurno || !m_filtroPlan || !m_nucleo)
+        return;
+
+    const QString turnoElegido = m_filtroTurno->currentData().toString();
+    const QString planElegido = m_filtroPlan->currentData().toString();
+
+    const QSignalBlocker bloqueoTurno(m_filtroTurno);
+    const QSignalBlocker bloqueoPlan(m_filtroPlan);
+
+    m_filtroTurno->clear();
+    m_filtroTurno->addItem(QStringLiteral("Todos los turnos"), QString());
+    for (const QString& turno : turnosDelNucleo(m_nucleo))
+        m_filtroTurno->addItem(turno, turno);
+    const int indiceTurno = m_filtroTurno->findData(turnoElegido);
+    m_filtroTurno->setCurrentIndex(indiceTurno >= 0 ? indiceTurno : 0);
+
+    m_filtroPlan->clear();
+    m_filtroPlan->addItem(QStringLiteral("Todos los planes"), QString());
+    for (const QString& plan : planesDelNucleo(m_nucleo))
+        m_filtroPlan->addItem(plan, plan);
+    const int indicePlan = m_filtroPlan->findData(planElegido);
+    m_filtroPlan->setCurrentIndex(indicePlan >= 0 ? indicePlan : 0);
+}
+
+void TeacherListWidget::filtrarDocentes()
+{
+    if (!m_table)
+        return;
+
+    const QString buscado = normalizarBusqueda(m_buscar ? m_buscar->text() : QString());
+    const QString turnoFiltro =
+        m_filtroTurno ? m_filtroTurno->currentData().toString() : QString();
+    const QString planFiltro =
+        m_filtroPlan ? m_filtroPlan->currentData().toString() : QString();
+
+    int visibles = 0;
+    for (int fila = 0; fila < m_table->rowCount(); ++fila) {
+        const auto texto = [this, fila](int columna) {
+            const QTableWidgetItem* item = m_table->item(fila, columna);
+            return item ? item->text() : QString();
+        };
+
+        bool coincide = buscado.isEmpty()
+            || normalizarBusqueda(texto(0)).contains(buscado)
+            || normalizarBusqueda(texto(1)).contains(buscado)
+            || normalizarBusqueda(texto(2)).contains(buscado);
+
+        if (coincide && !turnoFiltro.isEmpty())
+            coincide = texto(4) == turnoFiltro;
+
+        if (coincide && !planFiltro.isEmpty()) {
+            const QStringList planes = texto(5).split(QStringLiteral(", "));
+            coincide = planes.contains(planFiltro);
+        }
+
+        m_table->setRowHidden(fila, !coincide);
+        if (coincide)
+            ++visibles;
+    }
+
+    if (m_contadorDocentes) {
+        m_contadorDocentes->setText(
+            QStringLiteral("Mostrando %1 de %2 docentes")
+                .arg(visibles)
+                .arg(m_table->rowCount()));
+    }
 }
 
 void TeacherListWidget::limpiarPanelDocente()
@@ -917,14 +1072,37 @@ void TeacherListWidget::repintarAsignaturas()
         m_avisoMaterias->setVisible(m_titulares.isEmpty());
 
     if (m_filaActual >= 0 && m_filaActual < m_table->rowCount()) {
-        auto* item = m_table->item(m_filaActual, 4);
+        auto* item = m_table->item(m_filaActual, 5);
         if (item) {
-            item->setText(m_titulares.isEmpty() ? QStringLiteral("-")
-                                                : m_titulares.join(QStringLiteral(", ")));
-            item->setToolTip(m_suplentes.isEmpty()
-                                 ? QString()
-                                 : QStringLiteral("Suplente en: %1")
-                                       .arg(m_suplentes.join(QStringLiteral(", "))));
+            QStringList planes;
+            const auto recogerPlanes = [&planes](const QStringList& etiquetas) {
+                for (const QString& etiqueta : etiquetas) {
+                    const int separador = etiqueta.lastIndexOf(QStringLiteral(" — "));
+                    if (separador < 0)
+                        continue;
+                    const QString plan = etiqueta.mid(separador + 3).trimmed();
+                    if (!plan.isEmpty() && !plan.startsWith(QLatin1Char('('))
+                        && !planes.contains(plan))
+                        planes << plan;
+                }
+            };
+            recogerPlanes(m_titulares);
+            recogerPlanes(m_suplentes);
+            planes.sort();
+
+            item->setText(planes.isEmpty() ? QStringLiteral("—")
+                                           : planes.join(QStringLiteral(", ")));
+            QString tooltip = planes.isEmpty()
+                                  ? QStringLiteral("Sin materias asignadas en ningún plan.")
+                                  : QStringLiteral("Planes de sus materias: %1")
+                                        .arg(planes.join(QStringLiteral(", ")));
+            if (!m_titulares.isEmpty())
+                tooltip += QStringLiteral("\nTitular en: %1")
+                               .arg(m_titulares.join(QStringLiteral(", ")));
+            if (!m_suplentes.isEmpty())
+                tooltip += QStringLiteral("\nSuplente en: %1")
+                               .arg(m_suplentes.join(QStringLiteral(", ")));
+            item->setToolTip(tooltip);
         }
     }
 }
@@ -1114,7 +1292,8 @@ void TeacherListWidget::gestionarTitulares()
         disponibles, m_titulares, this, QStringLiteral("Materias que dicta"),
         QStringLiteral("Marca las materias que este docente imparte como titular. "
                        "Cada materia se elige dentro de un plan de estudios. "
-                       "Al marcarlas aquí se quitan de suplentes."));
+                       "Al marcarlas aquí se quitan de suplentes."),
+        m_detalleNombre ? m_detalleNombre->text() : QString());
     if (dialogo.exec() != QDialog::Accepted)
         return;
 
@@ -1165,7 +1344,8 @@ void TeacherListWidget::gestionarSuplentes()
         disponibles, m_suplentes, this, QStringLiteral("Materias suplentes"),
         QStringLiteral("Marca las materias en las que este docente puede actuar como "
                        "suplente, siempre dentro de un plan de estudios. "
-                       "Al marcarlas aquí se quitan de titulares."));
+                       "Al marcarlas aquí se quitan de titulares."),
+        m_detalleNombre ? m_detalleNombre->text() : QString());
     if (dialogo.exec() != QDialog::Accepted)
         return;
 
@@ -1339,8 +1519,8 @@ void TeacherListWidget::abrirFormularioNuevo()
                                      aniosDelNucleo(m_nucleo));
     dialogo.setDocentesExistentes(docentesExistentes(m_nucleo));
     connect(&dialogo, &gestor::frontend::forms::TeacherFormDialog::profesorGuardado,
-            this, [this](const QString& cedula, const QString& nombre,
-                         const QString& email, const QString& telefono) {
+            this, [this, &dialogo](const QString& cedula, const QString& nombre,
+                                   const QString& email, const QString& telefono) {
                 // El formulario de docente ya no crea materias (#94/#95): las materias se
                 // eligen en el panel de asignaturas entre las existentes, así que aquí no hay
                 // alta de materia que exigir el tipo general (016 RF-2); esa comprobación
@@ -1352,6 +1532,7 @@ void TeacherListWidget::abrirFormularioNuevo()
                                              + resultado.mensajeError);
                 } else {
                     cargarDocentes();
+                    dialogo.accept();
                 }
             });
     dialogo.exec();
@@ -1391,8 +1572,8 @@ void TeacherListWidget::abrirFormularioEditar(int fila)
     dialogo.setDocentesExistentes(docentesExistentes(m_nucleo), cedula);
 
     connect(&dialogo, &gestor::frontend::forms::TeacherFormDialog::profesorGuardado,
-            this, [this](const QString& nCedula, const QString& nNombre,
-                         const QString& nEmail, const QString& nTelefono) {
+            this, [this, &dialogo](const QString& nCedula, const QString& nNombre,
+                                   const QString& nEmail, const QString& nTelefono) {
                 // Sin materias en el formulario (#94/#95): no hay alta de materia que exija el
                 // tipo general (016 RF-2) ni materias del docente que limpiar aquí.
                 const auto resultado =
@@ -1406,6 +1587,7 @@ void TeacherListWidget::abrirFormularioEditar(int fila)
                     if (m_cedulaActual == nCedula)
                         cargarDocenteActual();
                     cargarDocentes();
+                    dialogo.accept();
                 }
             });
     dialogo.exec();
@@ -1483,6 +1665,24 @@ void TeacherListWidget::actualizarTema(bool modoOscuro)
                            " border: 1px solid %2; }")
                 .arg(panelFondo, panelBorde));
     }
+
+    if (m_buscar) {
+        m_buscar->setStyleSheet(
+            QStringLiteral("QLineEdit { background-color: %1; color: %2;"
+                           " border: 1px solid %3; border-radius: 6px; padding: 7px 10px; }")
+                .arg(campoFondo, tablaTexto, campoBorde));
+    }
+    for (QComboBox* combo : {m_filtroTurno, m_filtroPlan}) {
+        if (!combo)
+            continue;
+        combo->setStyleSheet(
+            QStringLiteral("QComboBox { background-color: %1; color: %2;"
+                           " border: 1px solid %3; border-radius: 6px; padding: 6px 8px; }")
+                .arg(campoFondo, tablaTexto, campoBorde));
+    }
+    if (m_contadorDocentes)
+        m_contadorDocentes->setStyleSheet(
+            QStringLiteral("font-size: 11px; color: %1;").arg(subColor));
 
     if (m_table) {
         m_table->setStyleSheet(

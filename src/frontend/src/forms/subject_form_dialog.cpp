@@ -74,6 +74,7 @@ SubjectFormDialog::SubjectFormDialog(QWidget *parent) : QDialog(parent) {
                                        "QPushButton { background-color: white; border: 1px solid #d1d5db; border-radius: 6px; padding: 10px 20px; color: #374151; font-weight: bold; } QPushButton:hover { background-color: #f3f4f6; }"
                                    );
     m_botonCancelar->setCursor(Qt::PointingHandCursor);
+    m_botonCancelar->setAutoDefault(false);
 
     m_botonGuardar = new QPushButton("Guardar", this);
     m_botonGuardar->setStyleSheet(isDark ?
@@ -81,6 +82,7 @@ SubjectFormDialog::SubjectFormDialog(QWidget *parent) : QDialog(parent) {
                                       "QPushButton { background-color: #1a237e; border: none; border-radius: 6px; padding: 10px 20px; color: white; font-weight: bold; } QPushButton:hover { background-color: #283593; }"
                                   );
     m_botonGuardar->setCursor(Qt::PointingHandCursor);
+    m_botonGuardar->setDefault(true);
 
     QFormLayout *formLayout = new QFormLayout();
     formLayout->setSpacing(15);
@@ -139,7 +141,7 @@ void SubjectFormDialog::guardarMateria() {
     }
 
     emit materiaGuardada(m_campoNombre->text().trimmed(), m_requisitos, idTipoAula);
-    accept();
+    // La vista cierra el diálogo solo si la materia se guardó correctamente.
 }
 
 void SubjectFormDialog::cargarTiposAula(const QVector<TipoAulaDTO>& tipos, int idSeleccionado)

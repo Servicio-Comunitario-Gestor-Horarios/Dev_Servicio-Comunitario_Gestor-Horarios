@@ -528,14 +528,16 @@ void SubjectListWidget::insertarMateriaEnTabla(int id, const QString& nombre,
         dialogo.cargarDatos(nombre, requisitos, idTipoAula);
 
         connect(&dialogo, &gestor::frontend::forms::SubjectFormDialog::materiaGuardada,
-                this, [this, materiaId](const QString& nNombre, const QString& nRequisitos,
-                                        int nIdTipoAula) {
+                this, [this, materiaId, &dialogo](const QString& nNombre,
+                                                  const QString& nRequisitos,
+                                                  int nIdTipoAula) {
                     auto resultado = m_nucleo->actualizarMateria(materiaId, nNombre, nRequisitos,
                                                                  nIdTipoAula);
                     if (!resultado.ok) {
                         QMessageBox::warning(this, "Error", "No se pudo actualizar la asignatura: " + resultado.mensajeError);
                     } else {
                         cargarMaterias();
+                        dialogo.accept();
                     }
                 });
         dialogo.exec();
@@ -729,12 +731,14 @@ void SubjectListWidget::abrirFormularioNuevo() {
     gestor::frontend::forms::SubjectFormDialog dialogo(this);
     dialogo.cargarTiposAula(tipos.valor, idGeneral.valor);
     connect(&dialogo, &gestor::frontend::forms::SubjectFormDialog::materiaGuardada,
-            this, [this](const QString& nombre, const QString& requisitos, int idTipoAula) {
+            this, [this, &dialogo](const QString& nombre, const QString& requisitos,
+                                   int idTipoAula) {
                 auto resultado = m_nucleo->crearMateria(nombre, requisitos, idTipoAula);
                 if (!resultado.ok) {
                     QMessageBox::warning(this, "Error", "No se pudo crear la asignatura: " + resultado.mensajeError);
                 } else {
                     cargarMaterias();
+                    dialogo.accept();
                 }
             });
     dialogo.exec();

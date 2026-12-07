@@ -722,12 +722,14 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent) {
     QPushButton *btnDescartar = new QPushButton("Descartar", this);
     btnDescartar->setStyleSheet("padding: 8px 16px; border: 1px solid #cbd5e1; border-radius: 4px; background: white; color: #475569;");
     btnDescartar->setCursor(Qt::PointingHandCursor);
+    btnDescartar->setAutoDefault(false);
     connect(btnDescartar, &QPushButton::clicked, this, &SettingsDialog::cancelarCambios);
 
     QPushButton *btnGuardar = new QPushButton("Guardar Configuración", this);
     btnGuardar->setObjectName(QStringLiteral("SettingsSaveButton"));
     btnGuardar->setStyleSheet("padding: 8px 16px; border: none; border-radius: 4px; background: #243c8a; color: white; font-weight: bold;");
     btnGuardar->setCursor(Qt::PointingHandCursor);
+    btnGuardar->setDefault(true);
     connect(btnGuardar, &QPushButton::clicked, this, [this]() {
         QSettings settings(kOrganizacion, kAplicacion);
         if (!guardarConfiguracionAvanzada())

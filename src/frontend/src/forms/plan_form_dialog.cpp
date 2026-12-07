@@ -193,6 +193,7 @@ void PlanFormDialog::setupUi() {
     m_btnCancelar = new QPushButton(QStringLiteral("Cancelar"), this);
     m_btnCancelar->setObjectName("PlanSecondaryButton");
     m_btnCancelar->setCursor(Qt::PointingHandCursor);
+    m_btnCancelar->setAutoDefault(false);
 
     m_btnGuardar = new QPushButton(QStringLiteral("Guardar plan"), this);
     m_btnGuardar->setObjectName("PlanPrimaryButton");
