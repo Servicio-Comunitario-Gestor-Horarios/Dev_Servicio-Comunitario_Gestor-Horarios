@@ -1174,6 +1174,80 @@ QString validarCapacidadTurno(const SolverConfig& c)
                        "cursos o cambia algún curso de turno."));
 }
 
+/// V22. Aulas fijas compartidas: dos o más cursos del mismo turno no pueden tener la misma
+/// aula de referencia si la suma de sus bloques de ese tipo supera las franjas del turno.
+/// Solo cuentan las materias cuyo tipo coincide con el del aula de referencia; las clases
+/// de otros tipos se desplazan y no consumen esa aula. Es una condición necesaria.
+QString validarAulasFijasCompartidas(const SolverConfig& c)
+{
+    if (!c.aula_fija)
+        return {};
+
+    struct Grupo {
+        QString turno;
+        int aula = -1;
+        QVector<int> cursos;
+        int demanda = 0;
+        int franjas = 0;
+    };
+    QMap<QPair<QString, int>, Grupo> grupos;
+
+    for (int ci = 0; ci < c.cursos.size(); ++ci) {
+        const CursoSolverConfig& cu = c.cursos[ci];
+        if (cu.turno.isEmpty() || cu.aula < 0 || cu.aula >= c.aulas.size())
+            continue;
+
+        const QString claveRef = claveTipo(c.aulas[cu.aula].tipo);
+        if (claveRef.isEmpty())
+            continue;
+
+        const QPair<QString, int> clave{cu.turno, cu.aula};
+        Grupo& grupo = grupos[clave];
+        grupo.turno = cu.turno;
+        grupo.aula = cu.aula;
+        grupo.cursos.append(ci);
+        grupo.franjas = franjasSemanales(c, cu);
+
+        for (const PlanMateriaConfig& mc : materiasDelCurso(c, cu)) {
+            if (mc.materiaIDx < 0 || mc.materiaIDx >= c.materias.size())
+                continue;
+            if (claveTipo(c.materias[mc.materiaIDx].tipo) != claveRef)
+                continue;
+            grupo.demanda += bloques(mc.horasSemanales, c.franja_horaria.duracion_minutos);
+        }
+    }
+
+    QStringList avisos;
+    for (auto it = grupos.constBegin(); it != grupos.constEnd(); ++it) {
+        const Grupo& g = it.value();
+        if (g.cursos.size() < 2 || g.demanda <= g.franjas)
+            continue;
+
+        QStringList nombres;
+        for (int ci : g.cursos)
+            nombres << cursoLegible(c.cursos[ci].anio, c.cursos[ci].seccion);
+
+        avisos << QStringLiteral(
+                      "• El aula «%1» (%2) es la referencia de %3: juntos necesitan %4 bloques "
+                      "de «%5» y solo hay %6 franjas.")
+                      .arg(c.aulas[g.aula].nombre,
+                           g.turno,
+                           listaNombres(nombres))
+                      .arg(g.demanda)
+                      .arg(c.aulas[g.aula].tipo)
+                      .arg(g.franjas);
+    }
+
+    if (avisos.isEmpty())
+        return {};
+
+    return mensajeConAccion(
+        QStringLiteral("Hay aulas fijas compartidas por varios cursos en el mismo turno:\n\n%1")
+            .arg(avisos.join(QLatin1Char('\n'))),
+        QStringLiteral("Asigna aulas fijas distintas a esos cursos o desactiva el uso de aulas "
+                       "fijas."));
+}
+
 /// V14. Suma de bloques del curso <= n_dias * franjas del turno.
 QString validarFranjasUtiles(const SolverConfig& c)
 {
@@ -1378,6 +1452,7 @@ Resultado<SolverConfig> SolverConfig::fromJson(const QJsonObject& obj)
         validarUnPlanPorCurso(config),     validarDisponibilidad(config),    validarCoherenciaHoras(config),
         validarCandidatosElegibles(config), validarFranjasUtiles(config),    validarAulasMoviles(config),
         validarCargaDocente(config),        validarCapacidadTurno(config),
+        validarAulasFijasCompartidas(config),
         validarTiposDeclarados(config),    validarTiposConAulas(config),
         validarReferenciaGeneral(config),  validarPreferencias(config)};
     for (const QString& error : errores)

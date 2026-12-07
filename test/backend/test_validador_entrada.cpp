@@ -937,6 +937,160 @@ private slots:
                  qPrintable(resultado.mensajeError));
     }
 
+    /// V22: dos cursos del mismo turno con la misma aula fija no caben si sus bloques de
+    /// ese tipo superan las franjas del turno. Se añade un segundo docente para que V20 no
+    /// sea la primera causa.
+    void v22_aulaFijaCompartidaSobrecarga_falla()
+    {
+        QJsonObject j = jsonValido();
+        ponerHorasPlan(j, 21);
+
+        QJsonArray cursos = j[QStringLiteral("cursos")].toArray();
+        QJsonObject segundo = cursos[0].toObject();
+        segundo[QStringLiteral("seccion")] = QStringLiteral("B");
+        cursos.append(segundo);
+        j[QStringLiteral("cursos")] = cursos;
+
+        QJsonArray profesores = j[QStringLiteral("profesores")].toArray();
+        QJsonObject beto = profesores[0].toObject();
+        beto[QStringLiteral("nombre")] = QStringLiteral("Beto");
+        profesores.append(beto);
+        j[QStringLiteral("profesores")] = profesores;
+
+        QJsonObject dim = j[QStringLiteral("dimensiones")].toObject();
+        dim[QStringLiteral("num_cursos")] = 2;
+        dim[QStringLiteral("num_profesores")] = 2;
+        j[QStringLiteral("dimensiones")] = dim;
+
+        const auto resultado = validarEntradaSolver(j);
+        QVERIFY2(!resultado.ok, qPrintable(resultado.mensajeError));
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("aulas fijas compartidas")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("A1")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("1.º A")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("1.º B")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(!resultado.mensajeError.contains(QStringLiteral("V22")),
+                 qPrintable(resultado.mensajeError));
+    }
+
+    /// V22: con aulas fijas distintas, los mismos dos cursos pasan.
+    void v22_aulasDistintas_pasa()
+    {
+        QJsonObject j = jsonValido();
+        ponerHorasPlan(j, 21);
+
+        QJsonArray aulas = j[QStringLiteral("aulas")].toArray();
+        QJsonObject segundaAula = aulas[0].toObject();
+        segundaAula[QStringLiteral("nombre")] = QStringLiteral("A2");
+        aulas.append(segundaAula);
+        j[QStringLiteral("aulas")] = aulas;
+
+        QJsonArray cursos = j[QStringLiteral("cursos")].toArray();
+        QJsonObject segundo = cursos[0].toObject();
+        segundo[QStringLiteral("seccion")] = QStringLiteral("B");
+        segundo[QStringLiteral("aula")] = 1;
+        cursos.append(segundo);
+        j[QStringLiteral("cursos")] = cursos;
+
+        QJsonArray profesores = j[QStringLiteral("profesores")].toArray();
+        QJsonObject beto = profesores[0].toObject();
+        beto[QStringLiteral("nombre")] = QStringLiteral("Beto");
+        profesores.append(beto);
+        j[QStringLiteral("profesores")] = profesores;
+
+        QJsonObject dim = j[QStringLiteral("dimensiones")].toObject();
+        dim[QStringLiteral("num_cursos")] = 2;
+        dim[QStringLiteral("num_profesores")] = 2;
+        dim[QStringLiteral("num_aulas")] = 2;
+        j[QStringLiteral("dimensiones")] = dim;
+
+        const auto resultado = validarEntradaSolver(j);
+        QVERIFY2(resultado.ok, qPrintable(resultado.mensajeError));
+    }
+
+    /// V22: sin modo de aulas fijas no hay reserva que comprobar.
+    void v22_aulaFijaDesactivada_pasa()
+    {
+        QJsonObject j = jsonValido();
+        ponerHorasPlan(j, 21);
+        j[QStringLiteral("aula_fija")] = false;
+
+        QJsonArray cursos = j[QStringLiteral("cursos")].toArray();
+        QJsonObject segundo = cursos[0].toObject();
+        segundo[QStringLiteral("seccion")] = QStringLiteral("B");
+        cursos.append(segundo);
+        j[QStringLiteral("cursos")] = cursos;
+
+        QJsonArray profesores = j[QStringLiteral("profesores")].toArray();
+        QJsonObject beto = profesores[0].toObject();
+        beto[QStringLiteral("nombre")] = QStringLiteral("Beto");
+        profesores.append(beto);
+        j[QStringLiteral("profesores")] = profesores;
+
+        QJsonObject dim = j[QStringLiteral("dimensiones")].toObject();
+        dim[QStringLiteral("num_cursos")] = 2;
+        dim[QStringLiteral("num_profesores")] = 2;
+        j[QStringLiteral("dimensiones")] = dim;
+
+        const auto resultado = validarEntradaSolver(j);
+        QVERIFY2(resultado.ok, qPrintable(resultado.mensajeError));
+    }
+
+    /// V22: informa de todos los grupos de aulas compartidas en un solo mensaje.
+    void v22_listaVariosGrupos_falla()
+    {
+        QJsonObject j = jsonValido();
+        ponerHorasPlan(j, 16);
+
+        QJsonArray aulas = j[QStringLiteral("aulas")].toArray();
+        QJsonObject segundaAula = aulas[0].toObject();
+        segundaAula[QStringLiteral("nombre")] = QStringLiteral("A2");
+        aulas.append(segundaAula);
+        j[QStringLiteral("aulas")] = aulas;
+
+        QJsonArray cursos = j[QStringLiteral("cursos")].toArray();
+        const QJsonObject base = cursos[0].toObject();
+        QJsonObject c = base;
+        c[QStringLiteral("seccion")] = QStringLiteral("B");
+        cursos.append(c);
+        c = base;
+        c[QStringLiteral("seccion")] = QStringLiteral("C");
+        c[QStringLiteral("aula")] = 1;
+        cursos.append(c);
+        c = base;
+        c[QStringLiteral("seccion")] = QStringLiteral("D");
+        c[QStringLiteral("aula")] = 1;
+        cursos.append(c);
+        j[QStringLiteral("cursos")] = cursos;
+
+        QJsonArray profesores = j[QStringLiteral("profesores")].toArray();
+        const QJsonObject primero = profesores[0].toObject();
+        for (const QString& nombre : {QStringLiteral("Beto"), QStringLiteral("Caro"),
+                                      QStringLiteral("Dani")}) {
+            QJsonObject p = primero;
+            p[QStringLiteral("nombre")] = nombre;
+            profesores.append(p);
+        }
+        j[QStringLiteral("profesores")] = profesores;
+
+        QJsonObject dim = j[QStringLiteral("dimensiones")].toObject();
+        dim[QStringLiteral("num_cursos")] = 4;
+        dim[QStringLiteral("num_profesores")] = 4;
+        dim[QStringLiteral("num_aulas")] = 2;
+        j[QStringLiteral("dimensiones")] = dim;
+
+        const auto resultado = validarEntradaSolver(j);
+        QVERIFY2(!resultado.ok, qPrintable(resultado.mensajeError));
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("A1")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("A2")),
+                 qPrintable(resultado.mensajeError));
+        QCOMPARE(resultado.mensajeError.count(QStringLiteral("•")), 2);
+    }
+
     // ─── V2: forma y temporalidad de los eventos (010) ─────────────────────
 
     /// V2: un evento con horario coherente y dentro de la ventana de su posición pasa.

@@ -1,7 +1,7 @@
 # Mensajes de validación del solver
 
 Los errores de validación de la entrada del solver se muestran al usuario final **sin
-códigos `V1:`…`V21:`**. Los códigos se conservan en el código y en el log interno
+códigos `V1:`…`V22:`**. Los códigos se conservan en el código y en el log interno
 (`qWarning`) para diagnóstico, pero no forman parte del texto visible.
 
 Cada mensaje debe explicar:
@@ -39,6 +39,7 @@ Cada mensaje debe explicar:
 | V19 | Preferencia fuera de la rejilla | “La preferencia 1 del docente «Ana» tiene el día 5, fuera de la semana configurada.” |
 | V20 | Docente único candidato con más carga que franjas | “«ELIS MESONES» (Tarde) es el único que puede dar Física y Química en el plan 31060: suma 52 bloques y solo tiene 40 franjas disponibles.” |
 | V21 | Capacidad del turno insuficiente | “El turno «Tarde» necesita 474 bloques semanales y los docentes disponibles solo ofrecen 450 franjas en ese turno.” |
+| V22 | Aula fija compartida por varios cursos del mismo turno | “El aula «Aula 11» (Tarde) es la referencia de 1.º C y 2.º A: juntos necesitan 70 bloques de «Aula de estudio» y solo hay 40 franjas.” |
 
 ## Diagnóstico de V13
 
@@ -81,6 +82,18 @@ cursos de un turno no puede superar la suma de franjas en que los docentes puede
 clase en ese turno. Solo puede dar falsos negativos, nunca rechazar una configuración
 viable.
 
+## Diagnóstico de V22 (aulas fijas compartidas)
+
+V22 solo se aplica con `aula_fija = true`. Agrupa los cursos por **(turno, aula de
+referencia)** y suma los bloques de las materias cuyo tipo coincide con el del aula de
+referencia; las clases de otros tipos se desplazan y no consumen esa aula. Si la suma
+supera las franjas del turno, la configuración es infactible.
+
+- Es una condición **necesaria**: detecta la sobrecarga de una referencia, no todos los
+  bloqueos por clases desplazadas.
+- Informa de **todos** los grupos afectados en un mismo mensaje.
+- La acción propuesta es asignar aulas fijas distintas o desactivar el uso de aulas fijas.
+
 ## Mensajes de resultado no factible
 
 Cuando CP-SAT responde `INFEASIBLE`, `ServicioGeneracion` muestra el diagnóstico del
@@ -99,5 +112,5 @@ Al cambiar un mensaje:
 
 - Actualizar las pruebas de `test_validador_entrada`, `test_cargador_configuracion`,
   `test_contrato_solver` y `test_servicio_generacion`.
-- Comprobar que el texto visible no contiene `V1:`…`V21:` ni `Causa (` ni `Entorno:`.
+- Comprobar que el texto visible no contiene `V1:`…`V22:` ni `Causa (` ni `Entorno:`.
 - Mantener el detalle técnico en `qWarning` para soporte.
