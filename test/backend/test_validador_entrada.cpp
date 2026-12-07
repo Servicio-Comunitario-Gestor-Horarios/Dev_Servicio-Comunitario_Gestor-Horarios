@@ -242,7 +242,7 @@ private:
     {
         const auto resultado = validarEntradaSolver(j);
         QVERIFY2(!resultado.ok, qPrintable(resultado.mensajeError));
-        QVERIFY2(resultado.mensajeError.startsWith(QStringLiteral("V19:")),
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("preferencia")),
                  qPrintable(resultado.mensajeError));
         QVERIFY2(resultado.mensajeError.contains(fragmento), qPrintable(resultado.mensajeError));
     }
@@ -271,7 +271,7 @@ private:
     {
         const auto resultado = validarEntradaSolver(j);
         QVERIFY2(!resultado.ok, qPrintable(resultado.mensajeError));
-        QVERIFY2(resultado.mensajeError.startsWith(QStringLiteral("V2:")),
+        QVERIFY2(!resultado.mensajeError.contains(QStringLiteral("V2:")),
                  qPrintable(resultado.mensajeError));
         QVERIFY2(resultado.mensajeError.contains(fragmento), qPrintable(resultado.mensajeError));
     }
@@ -281,8 +281,6 @@ private:
     {
         const auto resultado = validarEntradaSolver(j);
         QVERIFY2(!resultado.ok, qPrintable(resultado.mensajeError));
-        QVERIFY2(resultado.mensajeError.startsWith(QStringLiteral("V16:")),
-                 qPrintable(resultado.mensajeError));
         QVERIFY2(resultado.mensajeError.contains(entidad), qPrintable(resultado.mensajeError));
     }
 
@@ -292,8 +290,6 @@ private:
     {
         const auto resultado = validarEntradaSolver(j);
         QVERIFY2(!resultado.ok, qPrintable(resultado.mensajeError));
-        QVERIFY2(resultado.mensajeError.startsWith(QStringLiteral("V17:")),
-                 qPrintable(resultado.mensajeError));
         QVERIFY2(resultado.mensajeError.contains(tipo), qPrintable(resultado.mensajeError));
         QVERIFY2(resultado.mensajeError.contains(materia), qPrintable(resultado.mensajeError));
         QVERIFY2(resultado.mensajeError.contains(curso), qPrintable(resultado.mensajeError));
@@ -307,20 +303,15 @@ private:
     {
         const auto resultado = validarEntradaSolver(j);
         QVERIFY2(!resultado.ok, qPrintable(resultado.mensajeError));
-        QVERIFY2(resultado.mensajeError.startsWith(QStringLiteral("V18:")),
-                 qPrintable(resultado.mensajeError));
         QVERIFY2(resultado.mensajeError.contains(aula), qPrintable(resultado.mensajeError));
         QVERIFY2(resultado.mensajeError.contains(curso), qPrintable(resultado.mensajeError));
         QVERIFY2(resultado.mensajeError.contains(tipo), qPrintable(resultado.mensajeError));
         QVERIFY2(resultado.mensajeError.contains(QStringLiteral("tipo general")),
                  qPrintable(resultado.mensajeError));
-        // Convención del tipo general y acción doble (016 RF-3).
         QVERIFY2(resultado.mensajeError.contains(QStringLiteral("Aula de estudio")),
                  qPrintable(resultado.mensajeError));
         QVERIFY2(resultado.mensajeError.contains(
-                     QStringLiteral("Asigne al curso un aula del tipo general")),
-                 qPrintable(resultado.mensajeError));
-        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("base es válida")),
+                     QStringLiteral("Asigna al curso un aula del tipo general")),
                  qPrintable(resultado.mensajeError));
     }
 
@@ -360,7 +351,7 @@ private slots:
         j.remove(QStringLiteral("eventos"));
         const auto resultado = validarEntradaSolver(j);
         QVERIFY(!resultado.ok);
-        QVERIFY(resultado.mensajeError.startsWith(QStringLiteral("V1:")));
+        QVERIFY(resultado.mensajeError.contains(QStringLiteral("incompleta")));
         QVERIFY(resultado.mensajeError.contains(QStringLiteral("eventos")));
     }
 
@@ -444,9 +435,11 @@ private slots:
 
         const auto resultado = validarEntradaSolver(j);
         QVERIFY(!resultado.ok);
-        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("V8")),
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("no tiene aula fija")),
                  qPrintable(resultado.mensajeError));
-        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("no declara aula")),
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("Asígnale un aula")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(!resultado.mensajeError.contains(QStringLiteral("V8")),
                  qPrintable(resultado.mensajeError));
     }
 
@@ -459,9 +452,11 @@ private slots:
 
         const auto resultado = validarEntradaSolver(j);
         QVERIFY(!resultado.ok);
-        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("V7")),
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("no tiene turno")),
                  qPrintable(resultado.mensajeError));
-        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("no declara turno")),
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("Elige Mañana o Tarde")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(!resultado.mensajeError.contains(QStringLiteral("V7")),
                  qPrintable(resultado.mensajeError));
     }
 
@@ -486,9 +481,9 @@ private slots:
 
         const auto resultado = validarEntradaSolver(j);
         QVERIFY(!resultado.ok);
-        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("V15")),
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("no hay aulas registradas")),
                  qPrintable(resultado.mensajeError));
-        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("sin aulas")),
+        QVERIFY2(!resultado.mensajeError.contains(QStringLiteral("V15")),
                  qPrintable(resultado.mensajeError));
     }
 
@@ -596,9 +591,81 @@ private slots:
 
         const auto resultado = validarEntradaSolver(j);
         QVERIFY(!resultado.ok);
-        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("V13")),
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("no para 1.º año")),
                  qPrintable(resultado.mensajeError));
-        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("candidato elegible")),
+        QVERIFY2(!resultado.mensajeError.contains(QStringLiteral("V13")),
+                 qPrintable(resultado.mensajeError));
+    }
+
+    /// Sin ningún docente que opte por la materia: el mensaje la nombra, cita el plan y
+    /// explica que falta la asignación, sin hablar de disponibilidad.
+    void v13_sinDocenteAsignado_fallaConNombreYPlan()
+    {
+        QJsonObject j = jsonValido();
+
+        // Añade una segunda materia al catálogo y asigna al docente a ella; el plan sigue
+        // usando la materia 0, que queda sin ningún candidato.
+        QJsonArray materias = j[QStringLiteral("materias")].toArray();
+        QJsonObject segunda = materias[0].toObject();
+        segunda[QStringLiteral("nombre")] = QStringLiteral("Otra materia");
+        materias.append(segunda);
+        j[QStringLiteral("materias")] = materias;
+
+        QJsonObject dim = j[QStringLiteral("dimensiones")].toObject();
+        dim[QStringLiteral("num_materias")] = 2;
+        j[QStringLiteral("dimensiones")] = dim;
+
+        j = conProfesor(j, [](QJsonObject& p) {
+            p[QStringLiteral("materias_asignadas")] = QJsonArray{1};
+            p[QStringLiteral("materias_suplente")] = QJsonArray{};
+        });
+
+        const auto resultado = validarEntradaSolver(j);
+        QVERIFY2(!resultado.ok, qPrintable(resultado.mensajeError));
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("Ningún docente la tiene asignada")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("plan")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(!resultado.mensajeError.contains(QStringLiteral("V13")),
+                 qPrintable(resultado.mensajeError));
+    }
+
+    /// El único docente trabaja en otro turno: el mensaje nombra al docente y el turno.
+    void v13_docenteDeOtroTurno_fallaConNombre()
+    {
+        QJsonObject j = jsonValido();
+
+        QJsonObject dim = j[QStringLiteral("dimensiones")].toObject();
+        dim[QStringLiteral("num_slots_dia")] = 12;
+        j[QStringLiteral("dimensiones")] = dim;
+
+        QJsonObject turnos = j[QStringLiteral("turnos")].toObject();
+        QJsonArray arrTurnos = turnos[QStringLiteral("turnos")].toArray();
+        QJsonObject tarde;
+        tarde[QStringLiteral("nombre")] = QStringLiteral("tarde");
+        QJsonArray slotsTarde;
+        for (int s = 6; s <= 11; ++s) slotsTarde.append(s);
+        tarde[QStringLiteral("slot")] = slotsTarde;
+        arrTurnos.append(tarde);
+        turnos[QStringLiteral("turnos")] = arrTurnos;
+        j[QStringLiteral("turnos")] = turnos;
+
+        j = conCurso(j, [](QJsonObject& c) {
+            c[QStringLiteral("turno")] = QStringLiteral("tarde");
+        });
+        j = conProfesor(j, [](QJsonObject& p) {
+            p[QStringLiteral("turno")] = QStringLiteral("manana");
+        });
+
+        const auto resultado = validarEntradaSolver(j);
+        QVERIFY2(!resultado.ok, qPrintable(resultado.mensajeError));
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("Solo la tiene")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("manana")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("tarde")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(!resultado.mensajeError.contains(QStringLiteral("V13")),
                  qPrintable(resultado.mensajeError));
     }
 
@@ -634,7 +701,9 @@ private slots:
 
         const auto resultado = validarEntradaSolver(j);
         QVERIFY2(!resultado.ok, qPrintable(resultado.mensajeError));
-        QVERIFY(resultado.mensajeError.contains(QStringLiteral("V13")));
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("no tiene disponibilidad")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY(!resultado.mensajeError.contains(QStringLiteral("V13")));
     }
 
     /// V14: un curso cuyas horas académicas superan sus franjas útiles se rechaza.
@@ -644,8 +713,10 @@ private slots:
         QJsonObject j = conFranjasUtiles40(jsonValido());
         ponerHorasPlan(j, 41);
         const auto resultado = validarEntradaSolver(j);
-        QVERIFY2(!resultado.ok, "41 h académicas en 40 franjas útiles debe rechazarse (V14)");
-        QVERIFY(resultado.mensajeError.contains(QStringLiteral("V14")));
+        QVERIFY2(!resultado.ok, "41 h académicas en 40 franjas útiles debe rechazarse");
+        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("necesita 41 bloques")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY(!resultado.mensajeError.contains(QStringLiteral("V14")));
     }
 
     /// V14: 40 h académicas caben exactamente en 40 franjas útiles (1 hora = 1 bloque).
@@ -729,7 +800,7 @@ private slots:
     {
         exigeRechazoV2(conEventos(jsonValido(),
                                   QJsonArray{evento(QStringLiteral("Receso"), 2, 1, 0)}),
-                       QStringLiteral("duración 0"));
+                       QStringLiteral("duración de 0"));
     }
 
     void v2_eventoParIncompleto_falla()
@@ -738,7 +809,7 @@ private slots:
         exigeRechazoV2(conEventos(jsonValido(),
                                   QJsonArray{evento(QStringLiteral("Receso"), 2, 1, 10,
                                                     QStringLiteral("08:10"))}),
-                       QStringLiteral("inicio/fin"));
+                       QStringLiteral("solo una de sus horas"));
     }
 
     void v2_eventoFinNoPosteriorAlInicio_falla()
@@ -747,7 +818,7 @@ private slots:
                                   QJsonArray{evento(QStringLiteral("Receso"), 2, 1, 10,
                                                     QStringLiteral("08:40"),
                                                     QStringLiteral("08:40"))}),
-                       QStringLiteral("posterior"));
+                       QStringLiteral("antes de empezar"));
     }
 
     void v2_eventoDuracionNoCoincideConLasHoras_falla()
@@ -757,7 +828,7 @@ private slots:
                                   QJsonArray{evento(QStringLiteral("Receso"), 2, 1, 9,
                                                     QStringLiteral("08:10"),
                                                     QStringLiteral("08:20"))}),
-                       QStringLiteral("no coincide"));
+                       QStringLiteral("sus horas indican"));
     }
 
     void v2_eventoFueraDeLaVentanaDeSuPosicion_falla()
@@ -826,8 +897,6 @@ private slots:
             }
             const auto resultado = validarEntradaSolver(j);
             QVERIFY2(!resultado.ok, qPrintable(QString::number(duracion)));
-            QVERIFY2(resultado.mensajeError.contains(QStringLiteral("V2")),
-                     qPrintable(resultado.mensajeError));
             QVERIFY2(resultado.mensajeError.contains(QStringLiteral("30")),
                      qPrintable(resultado.mensajeError));
             QVERIFY2(resultado.mensajeError.contains(QStringLiteral("90")),
@@ -863,9 +932,9 @@ private slots:
 
         const auto resultado = validarEntradaSolver(j);
         QVERIFY(!resultado.ok);
-        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("V1")),
-                 qPrintable(resultado.mensajeError));
         QVERIFY2(resultado.mensajeError.contains(QStringLiteral("35.5")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(!resultado.mensajeError.contains(QStringLiteral("V1")),
                  qPrintable(resultado.mensajeError));
     }
 
@@ -877,11 +946,11 @@ private slots:
 
         const auto resultado = validarEntradaSolver(j);
         QVERIFY(!resultado.ok);
-        QVERIFY2(resultado.mensajeError.contains(QStringLiteral("V2")),
-                 qPrintable(resultado.mensajeError));
         QVERIFY2(resultado.mensajeError.contains(QStringLiteral("manana")),
                  qPrintable(resultado.mensajeError));
         QVERIFY2(resultado.mensajeError.contains(QStringLiteral("déficit 180")),
+                 qPrintable(resultado.mensajeError));
+        QVERIFY2(!resultado.mensajeError.contains(QStringLiteral("V2")),
                  qPrintable(resultado.mensajeError));
     }
 
@@ -931,7 +1000,7 @@ private slots:
                                           {QStringLiteral("tipo"), QStringLiteral("Laboratorio")}};
         exigeRechazoV17(conMaterias(jsonValido(), QJsonArray{materia}),
                         QStringLiteral("Laboratorio"), QStringLiteral("Matemática"),
-                        QStringLiteral("1A"));
+                        QStringLiteral("1.º A"));
     }
 
     /// V17 vale en los dos modos de aula: también con aulas móviles.
@@ -945,7 +1014,7 @@ private slots:
         j = conCurso(j, [](QJsonObject& c) { c[QStringLiteral("aula")] = -1; });
 
         exigeRechazoV17(j, QStringLiteral("Laboratorio"), QStringLiteral("Matemática"),
-                        QStringLiteral("1A"));
+                        QStringLiteral("1.º A"));
     }
 
     /// Los tipos se comparan por clave normalizada: mayúsculas y espacios extremos no cuentan.
@@ -997,7 +1066,7 @@ private slots:
                             {QStringLiteral("capacidad"), 20}}});
         j = conCurso(j, [](QJsonObject& c) { c[QStringLiteral("aula")] = 1; });
 
-        exigeRechazoV18(j, QStringLiteral("L1"), QStringLiteral("1A"),
+        exigeRechazoV18(j, QStringLiteral("L1"), QStringLiteral("1.º A"),
                         QStringLiteral("Laboratorio"));
     }
 
@@ -1019,7 +1088,7 @@ private slots:
                                {QStringLiteral("capacidad"), 20}}});
         j = conCurso(j, [](QJsonObject& c) { c[QStringLiteral("aula")] = 0; });
 
-        exigeRechazoV18(j, QStringLiteral("T1"), QStringLiteral("1A"), QStringLiteral("Taller"));
+        exigeRechazoV18(j, QStringLiteral("T1"), QStringLiteral("1.º A"), QStringLiteral("Taller"));
     }
 
     /// La convención del tipo general se compara por clave: mayúsculas y espacios no cuentan.
@@ -1063,7 +1132,7 @@ private slots:
                                    {QStringLiteral("capacidad"), 20}}});
 
         exigeRechazoV17(j, QStringLiteral("Aula de estudio"), QStringLiteral("Matemática"),
-                        QStringLiteral("1A"));
+                        QStringLiteral("1.º A"));
     }
 
     /// Lo mismo con aulas móviles: V17 vale en los dos modos y V18 no aplica.
@@ -1078,7 +1147,7 @@ private slots:
         j = conCurso(j, [](QJsonObject& c) { c[QStringLiteral("aula")] = -1; });
 
         exigeRechazoV17(j, QStringLiteral("Aula de estudio"), QStringLiteral("Matemática"),
-                        QStringLiteral("1A"));
+                        QStringLiteral("1.º A"));
     }
 
     // ─── V19: preferencias ya proyectadas (013) ────────────────────────────
@@ -1096,10 +1165,9 @@ private slots:
             const auto resultado = validarEntradaSolver(j);
             const QString mensaje = resultado.mensajeError;
             QVERIFY2(!resultado.ok, qPrintable(QString::number(docente)));
-            QVERIFY2(mensaje.startsWith(QStringLiteral("V19:")), qPrintable(mensaje));
+            QVERIFY2(mensaje.contains(QStringLiteral("preferencia")), qPrintable(mensaje));
             QVERIFY2(mensaje.contains(QStringLiteral("docente")), qPrintable(mensaje));
             QVERIFY2(mensaje.contains(QString::number(docente)), qPrintable(mensaje));
-            QVERIFY2(mensaje.contains(QStringLiteral("(0–0)")), qPrintable(mensaje));
         }
     }
 
@@ -1115,10 +1183,9 @@ private slots:
             const auto resultado = validarEntradaSolver(j);
             const QString mensaje = resultado.mensajeError;
             QVERIFY2(!resultado.ok, qPrintable(QString::number(dia)));
-            QVERIFY2(mensaje.startsWith(QStringLiteral("V19:")), qPrintable(mensaje));
+            QVERIFY2(mensaje.contains(QStringLiteral("preferencia")), qPrintable(mensaje));
             QVERIFY2(mensaje.contains(QStringLiteral("día")), qPrintable(mensaje));
             QVERIFY2(mensaje.contains(QString::number(dia)), qPrintable(mensaje));
-            QVERIFY2(mensaje.contains(QStringLiteral("(0–4)")), qPrintable(mensaje));
         }
     }
 
@@ -1134,10 +1201,9 @@ private slots:
             const auto resultado = validarEntradaSolver(j);
             const QString mensaje = resultado.mensajeError;
             QVERIFY2(!resultado.ok, qPrintable(QString::number(slot)));
-            QVERIFY2(mensaje.startsWith(QStringLiteral("V19:")), qPrintable(mensaje));
+            QVERIFY2(mensaje.contains(QStringLiteral("preferencia")), qPrintable(mensaje));
             QVERIFY2(mensaje.contains(QStringLiteral("franja")), qPrintable(mensaje));
             QVERIFY2(mensaje.contains(QString::number(slot)), qPrintable(mensaje));
-            QVERIFY2(mensaje.contains(QStringLiteral("(0–5)")), qPrintable(mensaje));
         }
     }
 
@@ -1152,9 +1218,10 @@ private slots:
             const auto resultado = validarEntradaSolver(j);
             const QString mensaje = resultado.mensajeError;
             QVERIFY2(!resultado.ok, qPrintable(sentido));
-            QVERIFY2(mensaje.startsWith(QStringLiteral("V19:")), qPrintable(mensaje));
+            QVERIFY2(mensaje.contains(QStringLiteral("preferencia")), qPrintable(mensaje));
             QVERIFY2(mensaje.contains(QStringLiteral("sentido")), qPrintable(mensaje));
-            QVERIFY2(mensaje.contains(QStringLiteral("preferida/evitada")), qPrintable(mensaje));
+            QVERIFY2(mensaje.contains(QStringLiteral("«preferida»")), qPrintable(mensaje));
+            QVERIFY2(mensaje.contains(QStringLiteral("«evitada»")), qPrintable(mensaje));
             QVERIFY2(mensaje.contains(QStringLiteral("«%1»").arg(sentido)), qPrintable(mensaje));
         }
     }

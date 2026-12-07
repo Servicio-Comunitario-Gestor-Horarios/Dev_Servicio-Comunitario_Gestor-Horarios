@@ -6,6 +6,7 @@
 
 #include <QJsonArray>
 #include <QJsonValue>
+#include <QMap>
 #include <QPair>
 #include <QStringList>
 #include <QTime>
@@ -24,6 +25,57 @@ QString formatearHora(const QTime& hora)
 QString formatearIntervalo(const QTime& inicio, const QTime& fin)
 {
     return QStringLiteral("%1–%2").arg(formatearHora(inicio), formatearHora(fin));
+}
+
+/// Nombre legible del curso para los mensajes al usuario: «2.º A».
+QString cursoLegible(int anio, const QString& seccion)
+{
+    return QStringLiteral("%1.º %2").arg(anio).arg(seccion);
+}
+
+/// Une nombres con comas y «y»: «Ana», «Ana y Luis», «Ana, Luis y Eva».
+QString listaNombres(const QStringList& nombres)
+{
+    if (nombres.isEmpty())
+        return {};
+    if (nombres.size() == 1)
+        return nombres.first();
+    QStringList todos = nombres;
+    const QString ultimo = todos.takeLast();
+    return QStringLiteral("%1 y %2").arg(todos.join(QStringLiteral(", ")), ultimo);
+}
+
+/// Mensaje de validación con una acción concreta para el usuario.
+QString mensajeConAccion(const QString& problema, const QString& accion)
+{
+    return QStringLiteral("%1\n\n%2").arg(problema, accion);
+}
+
+/// Mensajes de contrato/configuración que el usuario no puede corregir desde la pantalla.
+/// El detalle técnico queda en el log, no en el diálogo.
+QString errorInterno(const QString& detalleTecnico)
+{
+    qWarning() << "Validación interna del solver:" << detalleTecnico;
+    return QStringLiteral(
+        "Error interno de configuración del horario. Vuelve a cargar el preset o "
+        "guarda la configuración de nuevo. Si persiste, contacta con soporte.");
+}
+
+QString nombreMateria(const SolverConfig& c, int materiaIDx)
+{
+    if (materiaIDx >= 0 && materiaIDx < c.materias.size())
+        return c.materias[materiaIDx].nombre;
+    return QStringLiteral("la materia seleccionada");
+}
+
+bool turnosSeSolapan(const SolverConfig& c, const QString& turnoA, const QString& turnoB)
+{
+    const QVector<int> a = slotsTurno(c, turnoA);
+    const QVector<int> b = slotsTurno(c, turnoB);
+    for (int slot : a)
+        if (b.contains(slot))
+            return true;
+    return false;
 }
 
 int leerEntero(const QJsonObject& obj, const char* clave, int porDefecto = 0)
@@ -435,8 +487,8 @@ QJsonArray aJson(const QVector<AulaSolverConfig>& aulas)
 QString validarIndice(int indice, int tamano, const QString& campo)
 {
     if (indice < 0 || indice >= tamano)
-        return QStringLiteral("%1: indice %2 fuera de rango [0,%3).")
-            .arg(campo).arg(indice).arg(tamano);
+        return errorInterno(QStringLiteral("%1: índice %2 fuera de rango [0,%3).")
+                                .arg(campo).arg(indice).arg(tamano));
     return {};
 }
 
@@ -453,11 +505,17 @@ QString validarEstructura(const QJsonObject& obj)
 {
     // La version manda: un 1.0 sin `eventos` se rechaza por version, no por «falta eventos».
     const QString version = obj.value(QLatin1String("version")).toString();
+    const QString accionConfiguracion = QStringLiteral(
+        "Carga un preset válido o guarda de nuevo la configuración.");
     if (version.isEmpty())
-        return QStringLiteral("V1: la configuración no declara versión; se espera '2.0'.");
+        return mensajeConAccion(
+            QStringLiteral("La configuración no indica su versión. Debe ser la 2.0."),
+            accionConfiguracion);
     if (version != QLatin1String("2.0"))
-        return QStringLiteral("V1: versión de configuración no reconocida ('%1'); se espera '2.0'.")
-            .arg(version);
+        return mensajeConAccion(
+            QStringLiteral("La configuración usa la versión «%1», pero esta aplicación espera "
+                           "la 2.0.").arg(version),
+            accionConfiguracion);
 
     const QStringList requeridas = {QStringLiteral("version"),      QStringLiteral("dimensiones"),
                                     QStringLiteral("franja_horaria"), QStringLiteral("turnos"),
@@ -466,7 +524,10 @@ QString validarEstructura(const QJsonObject& obj)
                                     QStringLiteral("materias"),      QStringLiteral("aulas")};
     for (const QString& clave : requeridas)
         if (!obj.contains(clave))
-            return QStringLiteral("V1: falta la seccion '%1'.").arg(clave);
+            return mensajeConAccion(
+                QStringLiteral("La configuración está incompleta: falta la sección «%1».")
+                    .arg(clave),
+                QStringLiteral("Carga un preset válido o guarda de nuevo la configuración."));
 
     // La duración, si está, debe ser un número entero de minutos: `35.5` se rechaza aquí,
     // citando el valor recibido, antes de que el parseo la convierta en 0 (RF-5, RNF-1).
@@ -474,8 +535,11 @@ QString validarEstructura(const QJsonObject& obj)
     if (franja.contains(QLatin1String("duracion_minutos"))) {
         const QJsonValue duracion = franja.value(QLatin1String("duracion_minutos"));
         if (!duracion.isDouble() || duracion.toDouble() != std::floor(duracion.toDouble()))
-            return QStringLiteral("V1: duracion_minutos debe ser un entero; se recibió «%1».")
-                .arg(duracion.toVariant().toString());
+            return mensajeConAccion(
+                QStringLiteral("La duración de la hora académica debe ser un número entero de "
+                               "minutos; se recibió «%1».")
+                    .arg(duracion.toVariant().toString()),
+                QStringLiteral("Carga un preset válido o guarda de nuevo la configuración."));
     }
     return {};
 }
@@ -486,11 +550,14 @@ QString validarTiposYRangos(const SolverConfig& c)
     const QString errorDuracion =
         duracion_horaria::errorDeRango(c.franja_horaria.duracion_minutos);
     if (!errorDuracion.isEmpty())
-        return QStringLiteral("V2: ") + errorDuracion;
+        return mensajeConAccion(
+            errorDuracion,
+            QStringLiteral("Ajusta la duración de la hora académica en Configuración → Avanzado."));
     for (const ProfesorSolverConfig& p : c.profesores)
         for (const MateriaSuplente& s : p.materias_suplente)
             if (s.peso < 0)
-                return QStringLiteral("V2: peso negativo en una suplencia de '%1'.").arg(p.nombre);
+                return errorInterno(QStringLiteral(
+                    "V2: peso negativo en una suplencia de '%1'.").arg(p.nombre));
     return {};
 }
 
@@ -506,35 +573,44 @@ QString validarEventos(const SolverConfig& c)
     // 1. Forma de cada evento y referencia a su turno.
     for (const EventoConfig& e : c.eventos) {
         if (e.nombre.trimmed().isEmpty())
-            return QStringLiteral("V2: el evento del turno «%1» situado en la posición %2 no declara "
-                                  "nombre (campo 'nombre' vacío).")
-                .arg(e.turno).arg(e.despues_de_slot);
+            return mensajeConAccion(
+                QStringLiteral("El evento del turno «%1» que está en la posición %2 no tiene nombre.")
+                    .arg(e.turno).arg(e.despues_de_slot),
+                QStringLiteral("Ponle un nombre en Configuración → Turnos."));
 
         const TurnoConfig* turno = buscarTurno(c, e.turno);
         if (!turno)
-            return QStringLiteral("V2: el evento «%1» referencia el turno «%2», que no existe.")
-                .arg(e.nombre, e.turno);
+            return mensajeConAccion(
+                QStringLiteral("El evento «%1» pertenece al turno «%2», que no existe.")
+                    .arg(e.nombre, e.turno),
+                QStringLiteral("Crea el turno o corrige el evento en Configuración → Turnos."));
 
         const int numSlots = turno->slot.size();
         if (e.despues_de_slot < 0 || e.despues_de_slot > numSlots)
-            return QStringLiteral("V2: el evento «%1» declara la posición %2; debe estar entre 0 "
-                                  "y %3 (0 = antes de la primera franja).")
-                .arg(e.nombre).arg(e.despues_de_slot).arg(numSlots);
+            return mensajeConAccion(
+                QStringLiteral("El evento «%1» está en la posición %2; debe estar entre 0 y %3.")
+                    .arg(e.nombre).arg(e.despues_de_slot).arg(numSlots),
+                QStringLiteral("Ajusta la posición del evento en Configuración → Turnos."));
 
         if (e.orden < 1)
-            return QStringLiteral("V2: el evento «%1» declara el orden %2; debe ser mayor o igual que 1.")
-                .arg(e.nombre).arg(e.orden);
+            return mensajeConAccion(
+                QStringLiteral("El evento «%1» tiene el orden %2; debe ser 1 o mayor.")
+                    .arg(e.nombre).arg(e.orden),
+                QStringLiteral("Corrige el orden del evento en Configuración → Turnos."));
 
         if (e.duracion <= 0)
-            return QStringLiteral("V2: el evento «%1» declara la duración %2; debe ser mayor que 0.")
-                .arg(e.nombre).arg(e.duracion);
+            return mensajeConAccion(
+                QStringLiteral("El evento «%1» tiene una duración de %2 minutos; debe ser mayor que 0.")
+                    .arg(e.nombre).arg(e.duracion),
+                QStringLiteral("Indica una duración válida en Configuración → Turnos."));
 
         const bool hayInicio = !e.inicio.isEmpty();
         const bool hayFin    = !e.fin.isEmpty();
         if (hayInicio != hayFin)
-            return QStringLiteral("V2: el evento «%1» declara una sola de sus horas (inicio «%2», fin "
-                                  "«%3»); el par inicio/fin debe estar completo o ausente.")
-                .arg(e.nombre, e.inicio, e.fin);
+            return mensajeConAccion(
+                QStringLiteral("El evento «%1» tiene solo una de sus horas: inicio «%2» y fin «%3».")
+                    .arg(e.nombre, e.inicio, e.fin),
+                QStringLiteral("Completa el inicio y el fin, o deja ambos vacíos."));
 
         if (!hayInicio)
             continue;
@@ -542,20 +618,23 @@ QString validarEventos(const SolverConfig& c)
         const QTime inicio = QTime::fromString(e.inicio, FORMATO_HORA);
         const QTime fin    = QTime::fromString(e.fin, FORMATO_HORA);
         if (!inicio.isValid() || !fin.isValid())
-            return QStringLiteral("V2: el evento «%1» declara horas que no son HH:mm (inicio «%2», fin "
-                                  "«%3»).")
-                .arg(e.nombre, e.inicio, e.fin);
+            return mensajeConAccion(
+                QStringLiteral("El evento «%1» tiene horas con formato inválido: inicio «%2» y fin «%3».")
+                    .arg(e.nombre, e.inicio, e.fin),
+                QStringLiteral("Usa el formato HH:mm, por ejemplo 07:00."));
 
         if (fin <= inicio)
-            return QStringLiteral("V2: el evento «%1» declara fin «%2», que no es posterior a su "
-                                  "inicio «%3».")
-                .arg(e.nombre, e.fin, e.inicio);
+            return mensajeConAccion(
+                QStringLiteral("El evento «%1» termina a las «%2», antes de empezar a las «%3».")
+                    .arg(e.nombre, e.fin, e.inicio),
+                QStringLiteral("Corrige el inicio y el fin del evento."));
 
         const int minutos = inicio.secsTo(fin) / 60;
         if (minutos != e.duracion)
-            return QStringLiteral("V2: el evento «%1» declara una duración de %2 min, que no coincide "
-                                  "con sus horas (%3 min).")
-                .arg(e.nombre).arg(e.duracion).arg(minutos);
+            return mensajeConAccion(
+                QStringLiteral("El evento «%1» dura %2 minutos, pero sus horas indican %3 minutos.")
+                    .arg(e.nombre).arg(e.duracion).arg(minutos),
+                QStringLiteral("Ajusta la duración o las horas para que coincidan."));
     }
 
     // 2. Temporalidad por turno: ventana del turno, ventana de la posición, cronología y solapes.
@@ -582,9 +661,11 @@ QString validarEventos(const SolverConfig& c)
         }
         // Un evento con horario exige la ventana del turno: sin ella no hay rejilla que comprobar.
         if (hayHoras && (!dto.inicio.isValid() || !dto.fin.isValid()))
-            return QStringLiteral("V2: el turno «%1» no declara una ventana inicio/fin válida (inicio "
-                                  "«%2», fin «%3») y tiene eventos con horario.")
-                .arg(t.nombre, t.inicio, t.fin);
+            return mensajeConAccion(
+                QStringLiteral("El turno «%1» tiene eventos con horario, pero no una ventana "
+                               "válida de inicio y fin (inicio «%2», fin «%3»).")
+                    .arg(t.nombre, t.inicio, t.fin),
+                QStringLiteral("Define el inicio y el fin del turno en Configuración → Turnos."));
 
         // Encaje con la hora académica del contrato, aunque el turno no tenga eventos (RF-4,
         // RF-5): `franjas × D + eventos ≤ ventana`, con turno, D y déficit en el mensaje.
@@ -592,7 +673,10 @@ QString validarEventos(const SolverConfig& c)
             const QString errorEncaje =
                 errorDeEncaje(dto, c.franja_horaria.duracion_minutos);
             if (!errorEncaje.isEmpty())
-                return QStringLiteral("V2: ") + errorEncaje;
+                return mensajeConAccion(
+                    errorEncaje,
+                    QStringLiteral("Revisa la duración de la hora académica y los turnos en "
+                                   "Configuración."));
         }
 
         if (dto.eventos.isEmpty())
@@ -608,17 +692,20 @@ QString validarEventos(const SolverConfig& c)
             const QPair<QTime, QTime> ventana =
                 ventanaDePosicion(dto, evento.despuesDeSlot,
                                   c.franja_horaria.duracion_minutos);
-            return QStringLiteral("V2: el intervalo %1 del evento «%2» no cabe en la ventana de la "
-                                  "posición %3 (%4).")
-                .arg(formatearIntervalo(evento.inicio, evento.fin), evento.nombre)
-                .arg(evento.despuesDeSlot)
-                .arg(formatearIntervalo(ventana.first, ventana.second));
+            return mensajeConAccion(
+                QStringLiteral("El evento «%1» ocupa %2 y no cabe en la ventana de la posición "
+                               "%3 (%4).")
+                    .arg(evento.nombre, formatearIntervalo(evento.inicio, evento.fin))
+                    .arg(evento.despuesDeSlot)
+                    .arg(formatearIntervalo(ventana.first, ventana.second)),
+                QStringLiteral("Ajusta la hora del evento o la duración de la franja."));
         }
 
         if (haySolapeCronologico(dto.eventos))
-            return QStringLiteral("V2: los eventos del turno «%1» se solapan o van en orden "
-                                  "cronológico invertido; revise sus horas.")
-                .arg(t.nombre);
+            return mensajeConAccion(
+                QStringLiteral("Los eventos del turno «%1» se solapan o están en orden "
+                               "cronológico invertido.").arg(t.nombre),
+                QStringLiteral("Revisa sus horas en Configuración → Turnos."));
     }
     return {};
 }
@@ -627,10 +714,14 @@ QString validarEventos(const SolverConfig& c)
 QString validarDimensiones(const SolverConfig& c)
 {
     const DimensionesConfig& d = c.dimensiones;
-    if (d.num_profesores != c.profesores.size()) return QStringLiteral("V3: num_profesores no coincide.");
-    if (d.num_materias   != c.materias.size())   return QStringLiteral("V3: num_materias no coincide.");
-    if (d.num_aulas      != c.aulas.size())      return QStringLiteral("V3: num_aulas no coincide.");
-    if (d.num_cursos     != c.cursos.size())     return QStringLiteral("V3: num_cursos no coincide.");
+    if (d.num_profesores != c.profesores.size())
+        return errorInterno(QStringLiteral("V3: num_profesores no coincide."));
+    if (d.num_materias   != c.materias.size())
+        return errorInterno(QStringLiteral("V3: num_materias no coincide."));
+    if (d.num_aulas      != c.aulas.size())
+        return errorInterno(QStringLiteral("V3: num_aulas no coincide."));
+    if (d.num_cursos     != c.cursos.size())
+        return errorInterno(QStringLiteral("V3: num_cursos no coincide."));
     return {};
 }
 
@@ -662,17 +753,19 @@ QString validarIndicesMaterias(const SolverConfig& c)
                                             QStringLiteral("V4 materia asignada por plan"));
             if (!e.isEmpty()) return e;
             if (!planExiste(a.plan))
-                return QStringLiteral("V4: la materia asignada del docente «%1» referencia"
-                                      " el plan «%2», que no está embebido.")
-                    .arg(p.nombre, a.plan);
+                return errorInterno(
+                    QStringLiteral("V4: la materia asignada del docente «%1» referencia"
+                                   " el plan «%2», que no está embebido.")
+                        .arg(p.nombre, a.plan));
         }
         for (const MateriaSuplente& s : p.materias_suplente) {
             const QString e = validarIndice(s.materiaIDx, nM, QStringLiteral("V4 materia suplente"));
             if (!e.isEmpty()) return e;
             if (!planExiste(s.plan))
-                return QStringLiteral("V4: la materia suplente del docente «%1» referencia"
-                                      " el plan «%2», que no está embebido.")
-                    .arg(p.nombre, s.plan);
+                return errorInterno(
+                    QStringLiteral("V4: la materia suplente del docente «%1» referencia"
+                                   " el plan «%2», que no está embebido.")
+                        .arg(p.nombre, s.plan));
         }
     }
     return {};
@@ -697,10 +790,14 @@ QString validarTurnosDeCursos(const SolverConfig& c)
 {
     for (const CursoSolverConfig& cu : c.cursos) {
         if (cu.turno.isEmpty())
-            return QStringLiteral("V7: el curso %1%2 no declara turno.").arg(cu.anio).arg(cu.seccion);
+            return mensajeConAccion(
+                QStringLiteral("El curso %1 no tiene turno.").arg(cursoLegible(cu.anio, cu.seccion)),
+                QStringLiteral("Elige Mañana o Tarde en la columna Turno de la tabla de cursos."));
         if (!buscarTurno(c, cu.turno))
-            return QStringLiteral("V7: el turno '%1' del curso %2%3 no existe.")
-                .arg(cu.turno).arg(cu.anio).arg(cu.seccion);
+            return mensajeConAccion(
+                QStringLiteral("El turno «%1» del curso %2 no existe.")
+                    .arg(cu.turno, cursoLegible(cu.anio, cu.seccion)),
+                QStringLiteral("Elige un turno registrado en la tabla de cursos."));
     }
     return {};
 }
@@ -711,8 +808,10 @@ QString validarAulasDeCursos(const SolverConfig& c)
     if (!c.aula_fija) return {};
     for (const CursoSolverConfig& cu : c.cursos)
         if (cu.aula < 0)
-            return QStringLiteral("V8: modo aula fija activo y el curso %1%2 no declara aula.")
-                .arg(cu.anio).arg(cu.seccion);
+            return mensajeConAccion(
+                QStringLiteral("El curso %1 no tiene aula fija y el modo de aulas fijas está activo.")
+                    .arg(cursoLegible(cu.anio, cu.seccion)),
+                QStringLiteral("Asígnale un aula o pulsa «Completar aulas fijas»."));
     return {};
 }
 
@@ -721,8 +820,10 @@ QString validarNumeroEstudiantes(const SolverConfig& c)
 {
     for (const CursoSolverConfig& cu : c.cursos)
         if (cu.num_estudiantes != -1 && cu.num_estudiantes <= 0)
-            return QStringLiteral("V9: num_estudiantes debe ser un entero positivo en el curso %1%2.")
-                .arg(cu.anio).arg(cu.seccion);
+            return mensajeConAccion(
+                QStringLiteral("El curso %1 tiene un número de estudiantes no válido.")
+                    .arg(cursoLegible(cu.anio, cu.seccion)),
+                QStringLiteral("Indica un número de estudiantes mayor que 0."));
     return {};
 }
 
@@ -742,14 +843,24 @@ QString validarListasNoVacias(const SolverConfig& c)
 {
     for (const CursoSolverConfig& cu : c.cursos) {
         if (cu.plan.isEmpty())
-            return QStringLiteral("V10: el curso %1%2 no declara plan.").arg(cu.anio).arg(cu.seccion);
+            return mensajeConAccion(
+                QStringLiteral("El curso %1 no tiene plan de estudio.")
+                    .arg(cursoLegible(cu.anio, cu.seccion)),
+                QStringLiteral("Asígnale un plan en la tabla de cursos."));
         if (materiasDelCurso(c, cu).isEmpty())
-            return QStringLiteral("V10: el curso %1%2 no tiene materias en su plan.").arg(cu.anio).arg(cu.seccion);
+            return mensajeConAccion(
+                QStringLiteral("El curso %1 usa el plan «%2», pero ese plan no tiene materias "
+                               "para %3.º año.")
+                    .arg(cursoLegible(cu.anio, cu.seccion), cu.plan)
+                    .arg(cu.anio),
+                QStringLiteral("Revisa el plan de estudio y añade materias para ese año."));
     }
     for (const ProfesorSolverConfig& p : c.profesores)
         if (p.materias_asignadas.isEmpty() && p.materias_asignadas_plan.isEmpty()
             && p.materias_suplente.isEmpty())
-            return QStringLiteral("V10: el docente '%1' no tiene materias.").arg(p.nombre);
+            return mensajeConAccion(
+                QStringLiteral("El docente «%1» no tiene materias asignadas.").arg(p.nombre),
+                QStringLiteral("Asígnale al menos una materia para que pueda participar."));
     return {};
 }
 
@@ -761,8 +872,10 @@ QString validarUnPlanPorCurso(const SolverConfig& c)
         for (const PlanSolverConfig& plan : c.planes)
             if (plan.codigo == cu.plan) ++coincidencias;
         if (coincidencias != 1)
-            return QStringLiteral("V11: el curso %1%2 debe referenciar exactamente un plan ('%3').")
-                .arg(cu.anio).arg(cu.seccion).arg(cu.plan);
+            return mensajeConAccion(
+                QStringLiteral("El curso %1 tiene un plan de estudio no válido: «%2».")
+                    .arg(cursoLegible(cu.anio, cu.seccion), cu.plan),
+                QStringLiteral("Asígnale un plan registrado en la tabla de cursos."));
     }
     return {};
 }
@@ -773,10 +886,16 @@ QString validarDisponibilidad(const SolverConfig& c)
     for (const ProfesorSolverConfig& p : c.profesores)
         for (const Disponibilidad& d : p.disponibilidad) {
             if (d.dia < 0 || d.dia >= c.dimensiones.num_dias)
-                return QStringLiteral("V12: dia fuera de rango en la disponibilidad de '%1'.").arg(p.nombre);
+                return mensajeConAccion(
+                    QStringLiteral("La disponibilidad del docente «%1» tiene un día fuera de la "
+                                   "semana configurada.").arg(p.nombre),
+                    QStringLiteral("Revisa su disponibilidad o los días de la generación."));
             for (int slot : d.slot)
                 if (slot < 0 || slot >= c.dimensiones.num_slots_dia)
-                    return QStringLiteral("V12: slot fuera de rango en la disponibilidad de '%1'.").arg(p.nombre);
+                    return mensajeConAccion(
+                        QStringLiteral("La disponibilidad del docente «%1» tiene una franja fuera "
+                                       "de la rejilla configurada.").arg(p.nombre),
+                        QStringLiteral("Revisa su disponibilidad o las franjas por día."));
         }
     return {};
 }
@@ -788,14 +907,130 @@ QString validarDisponibilidad(const SolverConfig& c)
 QString validarCandidatosElegibles(const SolverConfig& c)
 {
     for (const CursoSolverConfig& cu : c.cursos) {
+        const QString curso = cursoLegible(cu.anio, cu.seccion);
         for (const PlanMateriaConfig& mc : materiasDelCurso(c, cu)) {
+            const QString materia = nombreMateria(c, mc.materiaIDx);
+
+            QStringList optan;
+            QStringList otroPlan;
+            QStringList otroAnio;
+            QStringList otroTurno;
+            QStringList sinDisponibilidad;
+            QMap<QString, QString> turnoPorDocente;
             bool hay = false;
-            for (const ProfesorSolverConfig& p : c.profesores)
-                if (docenteCandidatoElegible(c, cu, p, mc.materiaIDx)) { hay = true; break; }
-            if (!hay)
-                return QStringLiteral("V13: la materia %1 del curso %2%3 no tiene candidato elegible "
-                                      "con disponibilidad en las franjas de su turno '%4'.")
-                    .arg(mc.materiaIDx).arg(cu.anio).arg(cu.seccion).arg(cu.turno);
+
+            for (const ProfesorSolverConfig& p : c.profesores) {
+                if (!docenteOptaPorMateria(p, cu.plan, mc.materiaIDx))
+                    continue;
+
+                optan << p.nombre;
+                turnoPorDocente.insert(p.nombre, p.turno);
+
+                if (!p.plan.isEmpty() && p.plan != cu.plan) {
+                    otroPlan << p.nombre;
+                    continue;
+                }
+                if (!p.anios.isEmpty() && !p.anios.contains(cu.anio)) {
+                    otroAnio << p.nombre;
+                    continue;
+                }
+
+                bool tieneHueco = false;
+                for (int dia = 0; dia < c.dimensiones.num_dias && !tieneHueco; ++dia)
+                    tieneHueco = !slotsDisponibles(c, cu, p, dia).isEmpty();
+                if (tieneHueco) {
+                    hay = true;
+                    break;
+                }
+
+                if (!p.turno.isEmpty() && !turnosSeSolapan(c, p.turno, cu.turno))
+                    otroTurno << QStringLiteral("%1 (%2)").arg(p.nombre, p.turno);
+                else
+                    sinDisponibilidad << p.nombre;
+            }
+
+            if (hay)
+                continue;
+
+            const QString contexto =
+                QStringLiteral("El curso %1 (%2, plan %3) necesita la materia «%4».")
+                    .arg(curso,
+                         cu.turno.isEmpty() ? QStringLiteral("sin turno") : cu.turno,
+                         cu.plan.isEmpty() ? QStringLiteral("sin plan") : cu.plan,
+                         materia);
+
+            QString problema;
+            QString accion =
+                QStringLiteral("Revisa las asignaciones y la disponibilidad de esos docentes.");
+
+            if (optan.isEmpty()) {
+                problema = contexto + QStringLiteral(
+                    " Ningún docente la tiene asignada en ese plan.");
+                accion = QStringLiteral(
+                    "Asígnala a un docente titular o suplente desde Docentes.");
+            } else if (optan.size() == 1 && otroPlan.isEmpty() && otroAnio.isEmpty()
+                       && otroTurno.size() == 1 && sinDisponibilidad.isEmpty()) {
+                problema = contexto + QStringLiteral(
+                    " Solo la tiene %1, que trabaja en %2 y no tiene disponibilidad en %3.")
+                    .arg(optan.first(),
+                         turnoPorDocente.value(optan.first()),
+                         cu.turno);
+                accion = QStringLiteral(
+                    "Asigna otro docente con disponibilidad en %1 o cambia el turno del curso.")
+                    .arg(cu.turno);
+            } else if (optan.size() == 1 && sinDisponibilidad.size() == 1
+                       && otroPlan.isEmpty() && otroAnio.isEmpty() && otroTurno.isEmpty()) {
+                problema = contexto + QStringLiteral(
+                    " Solo la tiene %1, pero no tiene disponibilidad en las franjas del turno %2.")
+                    .arg(optan.first(), cu.turno);
+                accion = QStringLiteral(
+                    "Asigna otro docente con disponibilidad en %1 o cambia el turno del curso.")
+                    .arg(cu.turno);
+            } else {
+                QStringList razones;
+                if (!otroPlan.isEmpty()) {
+                    razones << QStringLiteral("%1 %2 en otro plan.")
+                        .arg(listaNombres(otroPlan),
+                             otroPlan.size() == 1 ? QStringLiteral("la tiene")
+                                                  : QStringLiteral("la tienen"));
+                }
+                if (!otroAnio.isEmpty()) {
+                    razones << QStringLiteral("%1 %2, pero no para %3.º año.")
+                        .arg(listaNombres(otroAnio),
+                             otroAnio.size() == 1 ? QStringLiteral("la tiene")
+                                                  : QStringLiteral("la tienen"))
+                        .arg(cu.anio);
+                }
+                if (!otroTurno.isEmpty()) {
+                    razones << QStringLiteral("%1 %2 en otro turno.")
+                        .arg(listaNombres(otroTurno),
+                             otroTurno.size() == 1 ? QStringLiteral("trabaja")
+                                                   : QStringLiteral("trabajan"));
+                }
+                if (!sinDisponibilidad.isEmpty()) {
+                    razones << QStringLiteral("%1 %2 disponibilidad en las franjas del turno %3.")
+                        .arg(listaNombres(sinDisponibilidad),
+                             sinDisponibilidad.size() == 1 ? QStringLiteral("no tiene")
+                                                           : QStringLiteral("no tienen"),
+                             cu.turno);
+                }
+                if (razones.isEmpty())
+                    razones << QStringLiteral("Ninguno cumple las condiciones del curso.");
+
+                problema = contexto + QStringLiteral("\n\n") + razones.join(QStringLiteral("\n"));
+                if (!sinDisponibilidad.isEmpty() || !otroTurno.isEmpty()) {
+                    accion = QStringLiteral(
+                        "Asigna otro docente con disponibilidad en %1 o cambia el turno del curso.")
+                        .arg(cu.turno);
+                } else if (!otroPlan.isEmpty()) {
+                    accion = QStringLiteral("Asígnala en el plan %1.").arg(cu.plan);
+                } else if (!otroAnio.isEmpty()) {
+                    accion = QStringLiteral(
+                        "Asígnala a un docente que pueda dar clases en %1.º año.").arg(cu.anio);
+                }
+            }
+
+            return mensajeConAccion(problema, accion);
         }
     }
     return {};
@@ -812,8 +1047,14 @@ QString validarFranjasUtiles(const SolverConfig& c)
             totalBloques += bloques(mc.horasSemanales, c.franja_horaria.duracion_minutos);
         const int franjasUtiles = c.dimensiones.num_dias * turno->slot.size();
         if (totalBloques > franjasUtiles)
-            return QStringLiteral("V14: el curso %1%2 necesita %3 bloques y solo tiene %4 franjas utiles.")
-                .arg(cu.anio).arg(cu.seccion).arg(totalBloques).arg(franjasUtiles);
+            return mensajeConAccion(
+                QStringLiteral("El curso %1 necesita %2 bloques semanales y su turno «%3» solo "
+                               "tiene %4 franjas.")
+                    .arg(cursoLegible(cu.anio, cu.seccion))
+                    .arg(totalBloques)
+                    .arg(cu.turno)
+                    .arg(franjasUtiles),
+                QStringLiteral("Reduce horas de alguna materia o añade franjas al turno."));
     }
     return {};
 }
@@ -822,7 +1063,9 @@ QString validarFranjasUtiles(const SolverConfig& c)
 QString validarAulasMoviles(const SolverConfig& c)
 {
     if (!c.aula_fija && c.aulas.isEmpty())
-        return QStringLiteral("V15: modo de aulas moviles sin aulas disponibles.");
+        return mensajeConAccion(
+            QStringLiteral("El modo de aulas móviles está activo, pero no hay aulas registradas."),
+            QStringLiteral("Crea al menos un aula o activa el modo de aula fija."));
     return {};
 }
 
@@ -834,14 +1077,15 @@ QString validarTiposDeclarados(const SolverConfig& c)
 {
     for (const AulaSolverConfig& a : c.aulas)
         if (a.tipo.trimmed().isEmpty())
-            return QStringLiteral("V16: el aula «%1» no declara tipo de aula (campo 'tipo' vacío).")
-                .arg(a.nombre);
+            return mensajeConAccion(
+                QStringLiteral("El aula «%1» no tiene tipo de aula.").arg(a.nombre),
+                QStringLiteral("Asígnale un tipo en la pantalla de Aulas."));
 
     for (const MateriaSolverConfig& m : c.materias)
         if (m.tipo.trimmed().isEmpty())
-            return QStringLiteral("V16: la materia «%1» no declara tipo de aula requerido (campo "
-                                  "'tipo' vacío).")
-                .arg(m.nombre);
+            return mensajeConAccion(
+                QStringLiteral("La materia «%1» no tiene tipo de aula requerido.").arg(m.nombre),
+                QStringLiteral("Asígnale un tipo en la pantalla de Asignaturas."));
     return {};
 }
 
@@ -870,11 +1114,12 @@ QString validarTiposConAulas(const SolverConfig& c)
                 }
 
             if (!hayAula)
-                return QStringLiteral("V17: el tipo de aula «%1» requerido por la materia «%2» del "
-                                      "curso %3%4 no tiene ninguna aula en el centro.")
-                    .arg(materia.tipo, materia.nombre)
-                    .arg(cu.anio)
-                    .arg(cu.seccion);
+                return mensajeConAccion(
+                    QStringLiteral("La materia «%1» del curso %2 requiere un aula de tipo «%3», "
+                                   "pero no hay ninguna registrada.")
+                        .arg(materia.nombre, cursoLegible(cu.anio, cu.seccion), materia.tipo),
+                    QStringLiteral("Crea un aula de ese tipo o cambia el tipo requerido por la "
+                                   "materia."));
         }
     }
     return {};
@@ -901,15 +1146,14 @@ QString validarReferenciaGeneral(const SolverConfig& c)
         if (claveTipo(aula.tipo) == claveGeneral)
             continue;
 
-        return QStringLiteral(
-                   "V18: el aula «%1», referencia del curso %2%3, es del tipo «%4». El tipo "
-                   "general del centro es el de nombre «%5» y el aula de referencia de cada "
-                   "curso debe ser de ese tipo. Asigne al curso un aula del tipo general y "
-                   "compruebe que la base es válida.")
-            .arg(aula.nombre)
-            .arg(cu.anio)
-            .arg(cu.seccion)
-            .arg(aula.tipo.trimmed(), tipoGeneralAula());
+        return mensajeConAccion(
+            QStringLiteral("El aula fija del curso %1 es «%2», de tipo «%3», pero debe ser del "
+                           "tipo general «%4».")
+                .arg(cursoLegible(cu.anio, cu.seccion),
+                     aula.nombre,
+                     aula.tipo.trimmed(),
+                     tipoGeneralAula()),
+            QStringLiteral("Asigna al curso un aula del tipo general."));
     }
     return {};
 }
@@ -930,40 +1174,36 @@ QString validarPreferencias(const SolverConfig& c)
         const PreferenciaSolverConfig& p = c.preferencias[i];
         const int numero = i + 1;
 
+        const QString docente = (p.docente >= 0 && p.docente < numProfesores)
+                                    ? c.profesores[p.docente].nombre
+                                    : QStringLiteral("índice %1").arg(p.docente);
+
         if (p.docente < 0 || p.docente >= numProfesores)
-            return QStringLiteral(
-                       "V19: la preferencia %1 declara el docente %2, fuera del rango de docentes "
-                       "(0–%3); use el índice de un docente de la configuración.")
-                .arg(numero)
-                .arg(p.docente)
-                .arg(numProfesores - 1);
+            return mensajeConAccion(
+                QStringLiteral("La preferencia %1 hace referencia al docente %2, que no existe "
+                               "en la generación.").arg(numero).arg(p.docente),
+                QStringLiteral("Vuelve a cargar la configuración o revisa las preferencias de "
+                               "los docentes."));
 
         if (p.dia < 0 || p.dia >= numDias)
-            return QStringLiteral(
-                       "V19: la preferencia %1 del docente %2 declara el día %3, fuera del rango "
-                       "de la generación (0–%4); use un día de la semana declarada.")
-                .arg(numero)
-                .arg(p.docente)
-                .arg(p.dia)
-                .arg(numDias - 1);
+            return mensajeConAccion(
+                QStringLiteral("La preferencia %1 del docente «%2» tiene el día %3, fuera de "
+                               "la semana configurada.").arg(numero).arg(docente).arg(p.dia),
+                QStringLiteral("Revisa sus preferencias o los días de la generación."));
 
         for (int slot : p.slot)
             if (slot < 0 || slot >= numSlotsDia)
-                return QStringLiteral(
-                           "V19: la preferencia %1 del docente %2 declara la franja %3, fuera del "
-                           "rango del día (0–%4); use una franja declarada.")
-                    .arg(numero)
-                    .arg(p.docente)
-                    .arg(slot)
-                    .arg(numSlotsDia - 1);
+                return mensajeConAccion(
+                    QStringLiteral("La preferencia %1 del docente «%2» tiene la franja %3, "
+                                   "fuera de la rejilla configurada.")
+                        .arg(numero).arg(docente).arg(slot),
+                    QStringLiteral("Revisa sus preferencias o las franjas por día."));
 
         if (p.sentido != QLatin1String("preferida") && p.sentido != QLatin1String("evitada"))
-            return QStringLiteral(
-                       "V19: la preferencia %1 del docente %2 declara el sentido «%3», no válido "
-                       "(preferida/evitada); use «preferida» o «evitada».")
-                .arg(numero)
-                .arg(p.docente)
-                .arg(p.sentido);
+            return mensajeConAccion(
+                QStringLiteral("La preferencia %1 del docente «%2» tiene un sentido no válido: "
+                               "«%3».").arg(numero).arg(docente).arg(p.sentido),
+                QStringLiteral("Usa «preferida» o «evitada»."));
     }
     return {};
 }
