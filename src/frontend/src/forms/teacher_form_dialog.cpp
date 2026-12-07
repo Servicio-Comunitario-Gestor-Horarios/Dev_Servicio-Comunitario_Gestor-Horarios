@@ -154,24 +154,24 @@ bool TeacherFormDialog::validarCampos() {
         errores += "• Cédula es obligatoria.\n";
         campoCedula->setStyleSheet(baseInputStyle + " QLineEdit { border: 2px solid #dc2626; }");
         ok = false;
-    } else {
-        // La cédula debe ser estrictamente numérica.
+    } else if (m_cedulaOriginal.isEmpty()) {
+        // Solo se valida al crear: la cédula es la identidad y en edición es
+        // de solo lectura. Así los docentes heredados con IDs no numéricos
+        // (datos de ejemplo antiguos) siguen siendo editables.
         QRegularExpression regexNumeros("^[0-9]+$");
-        const bool esAlta = m_cedulaOriginal.isEmpty();
         if (!regexNumeros.match(cedula).hasMatch()) {
             errores += "• La cédula debe contener únicamente números (sin puntos, espacios ni símbolos).\n";
             campoCedula->setStyleSheet(baseInputStyle + " QLineEdit { border: 2px solid #dc2626; }");
             ok = false;
-        } else if (esAlta && (cedula.size() < 6 || cedula.size() > 9)) {
+        } else if (cedula.size() < 6 || cedula.size() > 9) {
             errores += "• La cédula debe tener entre 6 y 9 dígitos numéricos.\n";
             campoCedula->setStyleSheet(baseInputStyle + " QLineEdit { border: 2px solid #dc2626; }");
             ok = false;
-        } else if (esAlta && cedula.count(QChar('0')) == cedula.size()) {
+        } else if (cedula.count(QChar('0')) == cedula.size()) {
             errores += "• La cédula no puede ser todo ceros.\n";
             campoCedula->setStyleSheet(baseInputStyle + " QLineEdit { border: 2px solid #dc2626; }");
             ok = false;
-        } else if ((m_cedulaOriginal.isEmpty() || cedula != m_cedulaOriginal)
-                   && m_docentesExistentes.contains(cedula)) {
+        } else if (m_docentesExistentes.contains(cedula)) {
             errores += QString("• La cédula %1 ya pertenece al docente: %2.\n")
                            .arg(cedula, m_docentesExistentes.value(cedula));
             campoCedula->setStyleSheet(baseInputStyle + " QLineEdit { border: 2px solid #dc2626; }");

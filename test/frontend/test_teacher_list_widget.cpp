@@ -190,6 +190,22 @@ private slots:
         QVERIFY(dialogo.isVisible());
     }
 
+    void formularioDocente_editaCedulaHeredadaSinValidarlaComoNueva()
+    {
+        gestor::frontend::forms::TeacherFormDialog dialogo;
+        dialogo.setDocentesExistentes({{QStringLiteral("P001"),
+                                       QStringLiteral("Docente heredado")}},
+                                      QStringLiteral("P001"));
+        dialogo.cargarDatos(QStringLiteral("P001"), QStringLiteral("Docente heredado"),
+                            QStringLiteral("legacy@test.com"), QString());
+
+        QSignalSpy guardados(
+            &dialogo, &gestor::frontend::forms::TeacherFormDialog::profesorGuardado);
+        QVERIFY(QMetaObject::invokeMethod(&dialogo, "guardarProfesor"));
+        QCOMPARE(guardados.count(), 1);
+        QCOMPARE(dialogo.cedula(), QStringLiteral("P001"));
+    }
+
     void tablaDocentes_columnasTurnoPlanesYFiltros()
     {
         PreferenciasDocenteUI::usarOrganizacion(
