@@ -112,7 +112,7 @@ puede descartarse y crearse de nuevo (con respaldo obligatorio).
 
 ```cpp
 namespace VersionEsquema {
-constexpr int VERSION_ESQUEMA_ACTUAL = 10;  // v10: carga plan-materia por año
+constexpr int VERSION_ESQUEMA_ACTUAL = 11;  // v11: cédulas normalizadas a 8 dígitos
 constexpr int VERSION_ESQUEMA_MIGRABLE = 8; // única versión desde la que se migra
 enum class EstadoApertura { Crear, Abrir, Migrar, FalloEsquema };
 EstadoApertura decidirApertura(bool existe, int versionArchivo, int versionEsperada,
@@ -120,7 +120,7 @@ EstadoApertura decidirApertura(bool existe, int versionArchivo, int versionEsper
 int  leerVersionEsquema(QSqlDatabase& db);          // -1 si no es legible
 bool fijarVersionEsquema(QSqlDatabase& db, int version);
 bool crearEsquema(QSqlDatabase& db);                // catálogo entero en una transacción
-bool migrarEsquema(QSqlDatabase& db, int versionOrigen); // v8/v9→v10 en una transacción
+bool migrarEsquema(QSqlDatabase& db, int versionOrigen); // v8/v9/v10→v11 en una transacción
 bool esquemaEsperado(QSqlDatabase& db, QString* motivo = nullptr); // tablas, objetos, fila y retiradas
 }
 ```
@@ -135,7 +135,13 @@ La interfaz ya no ofrece la entrada global: toda asignación nueva exige un plan
 pertenezca a él; `''` solo sobrevive en filas migradas o de datos de ejemplo, que se muestran como
 «(sin plan)» para poder retirarlas. La v10 cambia la
 PK de `PlanEstudio_Materia` a `(plan, materia, curso)`, permitiendo horas distintas por año para la
-misma materia; los planes antiguos en modo global se expanden a 1.º–5.º. El catálogo
+misma materia; los planes antiguos en modo global se expanden a 1.º–5.º. La v11 **normaliza las
+cédulas** numéricas de 1–5 dígitos rellenándolas con ceros a la izquierda hasta 8 (`1` →
+`00000001`) y actualiza `Profesores.id` y sus referencias en disponibilidad, preferencias y
+asignaciones docente-materia; el DDL no cambia. Las cédulas nuevas deben tener **6–9 dígitos
+numéricos** y no ser todo ceros; la cédula es la identidad del docente y no se edita desde el
+formulario. Las preferencias de UI guardadas por la cédula antigua se migran de forma perezosa al
+leerlas. El catálogo
 esperado incluye, **por nombre**, las tablas y sus columnas, el índice y los dos disparadores,
 **exactamente una** fila del tipo general y la ausencia de las tablas retiradas. Una base v7 o
 anterior **no se migra**: se rechaza al abrir.
@@ -575,6 +581,22 @@ if (!resumen.ok) {
 }
 ```
 
+#### 2.4.7 Gestión de docentes y selector de materias (UI)
+
+La vista de **Docentes** muestra `Cédula · Nombre · Email · Teléfono · Turno · Planes ·
+Acciones`. **Turno** sale de `PreferenciasDocenteUI` y **Planes** de los códigos únicos de sus
+materias titulares y suplentes; ambos son **restricciones duras** cuando están definidos
+(D6 y D7), no preferencias blandas. El formulario incluye buscador por cédula, nombre o email
+(insensible a acentos), filtros por turno y plan, y un contador de visibles. Las cédulas nuevas
+deben tener 6–9 dígitos; la cédula es la identidad y no se edita al modificar un docente.
+
+El **selector de materias** agrupa las opciones por plan (`Plan 31059`, `Plan 31060`, `Sin plan`),
+muestra el nombre completo de la materia, incluye un buscador interno y una cabecera con el nombre
+del docente. La selección se sigue devolviendo como `Materia — plan`.
+
+Los formularios usan **Guardar** como botón por defecto: `Enter` guarda, no cierra sin guardar.
+El diálogo solo se cierra cuando la vista confirma que la escritura en la base fue correcta.
+
 ### 2.5 Estado por registro y cambios pendientes (implementado)
 
 `src/backend/include/backend/services/GestorPendientes.hpp`. Cuando una escritura falla, no se
@@ -887,8 +909,9 @@ eso la composición vive en el frontend, en `src/frontend/src/services/` (se com
 **Vista `ScheduleGenerationWidget`** (`src/frontend/src/views/schedule_generation_widget.{hpp,cpp}`)
 es la vista «Generación de horario» (índice 4 del `MainWindow`). Con `GESTOR_TIENE_BACKEND` muestra:
 parámetros generales (franja, dimensiones, planificación, penalizaciones, aulas fijas), la tabla de
-**cursos** (turno + plan + nº de estudiantes), la tabla de **docentes** (horas requeridas/en aula,
-turno, plan, años y materias suplentes) y botones de **preset** (`CargadorConfiguracionSolver`; el
+**cursos** (turno + plan + nº de estudiantes + aula fija), la tabla de **docentes** (horas
+requeridas/en aula, turno, plan, años y materias suplentes) y botones de **preset**
+(`CargadorConfiguracionSolver`; el
 preset es la propia entrada —diez secciones obligatorias y dos opcionales—, que **omite**
 `preferencias`). Al pulsar «Generar horarios»: valida, compone la
 entrada, la envía con `ServicioGeneracion` y, si `presentable`, guarda el JSON en la carpeta de
@@ -903,10 +926,12 @@ duraciones de sus eventos**, sobre sus slots; **40 min** en el centro real: `(34
 preset es **derivado**: la construcción (`construirEntradaCompleta`; el envoltorio
 `construirJsonEntrada`) lo sobrescribe siempre con el de la configuración
 global y su valor nunca se usa; un cambio de configuración desde que se guardó el preset no es error
-ni aviso. La columna **Turno** de cada curso
-es un desplegable con los turnos de la base y una opción «Sin turno» para los cursos sin asignar; en
-el centro real los **24 cursos ya traen su turno** (12 Mañana / 12 Tarde), la configuración no lo
-sobrescribe (D-8, capacidad futura de la spec 006) y el solver exige uno (V7).
+ni aviso. Las columnas **Turno** y **Aula fija** de cada curso son desplegables que se guardan en
+`Cursos` al cambiarlos. Con aulas fijas activas solo se ofrecen aulas del tipo general; antes de
+generar, `NucleoDatos::asignarAulasFijasPendientes` reparte aulas generales libres dentro de cada
+turno y avisa de los cursos sin turno o sin aula disponible. El solver exige turno (V7) y aula fija
+(V8). En el centro real hay **24 cursos, 2 turnos y 12 aulas generales**; el reparto encaja si los
+cursos quedan 12/12 por turno.
 
 **Controles de las tablas.** Las celdas editables llevan widgets, no texto libre: turno y plan son
 desplegables, las horas son `QSpinBox`, los **años** son un desplegable de **selección múltiple**

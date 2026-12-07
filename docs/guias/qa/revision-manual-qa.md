@@ -105,6 +105,7 @@ qué caso y qué bloque.
 | **QA-INS-07** | Primer arranque limpio | Con `%APPDATA%\LiceoRobertSerra` inexistente, abre la app | Arranca sin errores y crea la base; Inicio muestra 0 docentes / 0 aulas / 0 materias |
 | **QA-INS-10** | Migración v8/v9→v10 | Abre una base v8 o v9 con aulas, turnos, materias, planes y asignaciones docente-materia | Crea un respaldo `.respaldo-…`, migra sin perder datos, expande los planes globales antiguos a 1.º–5.º y deja las asignaciones como «cualquier plan» |
 | **QA-INS-11** | Migración sin respaldo | Simula que no se puede escribir el respaldo | La app avisa y **no modifica** la base; conserva su versión |
+| **QA-INS-12** | Migración v10→v11 | Abre una base v10 con docentes `1` y `2` y sus materias/disponibilidad | Crea respaldo, normaliza las cédulas a `00000001`/`00000002`, actualiza referencias y conserva las preferencias de turno/plan/año |
 | **QA-INS-08** | Instancia única | Con la app abierta, doble clic otra vez | No se abre otra ventana: enfoca la existente o avisa. En el Administrador de tareas, un solo proceso de UI |
 | **QA-INS-09** | Sin las DLL | Mueve solo el `.exe` a otra carpeta y ejecútalo | Falla por DLL ausente (esperado). Devuélvelo a su sitio |
 | **QA-INS-10** | Pantalla pequeña / escalado | Prueba al 100 %, 125 % y 150 % de escalado | Nada queda cortado ni fuera de pantalla; la ventana se adapta |
@@ -158,6 +159,8 @@ Casos específicos de la carga (los demás son la propia tabla del anexo):
 | **QA-CAR-09** | Plan por años | Asigna a una materia horas distintas en 1.º y 2.º | El reparto se conserva al reabrir el plan; no se replica un único valor |
 | **QA-CAR-10** | Materia con 0 horas | Deja una materia a 0 h en un año | Ese año no crea fila para la materia; 0 significa «no se dicta» |
 | **QA-CAR-11** | Cédula no numérica | Docente con cédula `P001` | «La cédula debe contener únicamente números (sin puntos, espacios ni símbolos).» |
+| **QA-CAR-11b** | Cédula fuera de rango | Alta con `12345`, `1234567890` o `000000` | Se rechaza: 6–9 dígitos y no todo ceros. Al editar, la cédula está bloqueada |
+| **QA-CAR-13** | Enter guarda | Rellena un formulario y pulsa `Enter` | Guarda y cierra el formulario; si la base falla, avisa y lo deja abierto |
 | **QA-CAR-12** | Cédula duplicada | Repite una cédula ya usada | Mensaje con el docente que ya la tiene |
 | **QA-CAR-13** | Email inválido | `ana.garcia`, `ana@centro` | Rechaza y marca el campo |
 | **QA-CAR-14** | Errores agrupados | Deja nombre y email mal y guarda | Se listan **todos** los errores de una vez |
@@ -215,7 +218,9 @@ errores se confunden con fallos del motor.
 | **QA-DOC-07** | Suplentes | `Gestionar suplentes`: asigna una materia que ya dicta otro | Se guarda como suplencia; comprueba qué pasa si se intenta poner la misma materia como titular y suplente |
 | **QA-DOC-08** | Sin materias | Deja un docente sin titulares | Aviso de que no podrá usarse en la generación; al generar no recibe clases |
 | **QA-DOC-09** | Turno/plan/año opcionales | Edita un docente y cambia Turno, Plan y Año preferencial | Se guardan como valores iniciales; no alteran sus materias |
-| **QA-DOC-10** | Búsqueda | Si la tabla tiene buscador, filtra por cédula, nombre y email | Filtra en caliente; sin coincidencias queda vacía sin error |
+| **QA-DOC-10** | Búsqueda y filtros | Busca `nunez` y filtra por turno/plan | Filtra en caliente por cédula, nombre o email (con acentos); los filtros se combinan y el contador dice “Mostrando X de Y” |
+| **QA-DOC-16** | Columnas de ámbito | Revisa un docente con materias en 31059 y 31060 y turno Mañana | La fila muestra `Mañana` en Turno y `31059, 31060` en Planes; el tooltip lista sus materias |
+| **QA-DOC-17** | Selector por planes | Abre `Gestionar titulares` de un docente | El diálogo muestra su nombre, agrupa por `Plan 31059`/`Plan 31060` y permite filtrar materias |
 | **QA-DOC-11** | Materia por plan | `Gestionar titulares`: elige `Matemática — 31059` en un docente | Se guarda y se muestra con el plan; en la generación solo es candidato en cursos del plan 31059 |
 | **QA-DOC-12** | Misma materia en dos planes | Elige `Matemática — 31059` como titular y `Matemática — 31060` como suplente | Se permite; cada asignación queda ligada a su plan y ya no existe la variante sin sufijo |
 | **QA-DOC-13** | Rejilla con acto | Abre un docente con turno que tenga Acto cívico en posición 0 | La primera fila es el acto (`07:00–07:10`) y la franja 1 empieza a las `07:10`, no a las `07:00` |
@@ -257,6 +262,9 @@ errores se confunden con fallos del motor.
 | **QA-GEN-13** | Cerrar generando | Genera y cierra antes de terminar | Sin errores ni procesos huérfanos en el Administrador de tareas |
 | **QA-GEN-14** | Guardar preset | `Guardar preset…` con el conjunto completo | Guarda el `.json` y confirma |
 | **QA-GEN-15** | Cargar el propio preset | `Cargar preset…` con el que acabas de guardar | Restaura turnos, planes, estudiantes y suplentes; el resumen coincide con el de antes de guardar |
+| **QA-GEN-16** | Aula fija automática | Con aula fija activa y cursos sin aula, genera | Antes de generar reparte aulas generales libres por turno, las guarda y muestra cuántas asignó |
+| **QA-GEN-17** | Sin aulas libres | Deja más cursos que aulas generales en un turno | Avisa de los cursos sin aula y **no** genera; no aparece el error críptico V8 |
+| **QA-GEN-18** | Turno y aula persistentes | Cambia turno y aula de un curso, cierra y reabre | La tabla de generación conserva ambos valores |
 | **QA-GEN-16** | Preset corrupto | Edita el `.json` guardado: rompe una llave o cambia un tipo | «No se pudo cargar el preset» con el motivo; la pantalla no queda a medias |
 | **QA-GEN-17** | Preset con datos de otro centro | En el `.json`, cambia un nombre de docente o de materia por uno inexistente | Aviso explícito de qué falta; no mezcla datos |
 
