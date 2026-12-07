@@ -5,10 +5,51 @@
 #include "backend/services/preferencias.hpp"
 
 #include <QCryptographicHash>
+#include <QDebug>
+#include <QRegularExpression>
 #include <QStringList>
 #include <QTimer>
 
 #include <algorithm>
+
+namespace {
+
+/// Limpia el diagnóstico del solver para mostrarlo en el diálogo: quita el estado técnico,
+/// el entorno y los códigos «Causa (N)»; conserva la explicación y la acción. El texto
+/// original completo se registra en el log para soporte.
+QString formatearNoFactible(const QString& texto)
+{
+    static const QRegularExpression prefijoCausa(
+        QStringLiteral(R"(^\s*Causa\s*\(\d+\)[^:]*:\s*)"));
+
+    QStringList visibles;
+    bool ultimoVacio = false;
+    const QStringList lineas = texto.split(QLatin1Char('\n'));
+    for (const QString& original : lineas) {
+        QString linea = original;
+        linea.remove(prefijoCausa);
+        linea = linea.trimmed();
+
+        if (linea.startsWith(QStringLiteral("El modelo no tiene solución factible"))
+            || linea.startsWith(QStringLiteral("Entorno:"))
+            || linea.startsWith(QStringLiteral("Wall time:")))
+            continue;
+
+        if (linea.isEmpty()) {
+            if (!visibles.isEmpty() && !ultimoVacio) {
+                visibles << QString();
+                ultimoVacio = true;
+            }
+            continue;
+        }
+
+        visibles << linea;
+        ultimoVacio = false;
+    }
+    return visibles.join(QLatin1Char('\n')).trimmed();
+}
+
+} // namespace
 
 QString huellaDatos(const DatosDominio& datos, int duracionMinutos,
                     const QVector<PreferenciaProyectada>& intervinientes)
@@ -223,10 +264,15 @@ void ServicioGeneracion::alResponder(const RespuestaSolver& respuesta)
 
     if (!respuesta.factible)
     {
+        if (!respuesta.error.isEmpty())
+            qWarning() << "El solver no encontró solución factible:" << respuesta.error;
+
         m_ultimo = ResultadoGeneracion{};
         m_ultimo.estado  = ResultadoGeneracion::Estado::NoFactible;
-        m_ultimo.mensaje = QStringLiteral(
-            "No existe una solución factible para los datos y la configuración actuales.");
+        m_ultimo.mensaje = formatearNoFactible(respuesta.error);
+        if (m_ultimo.mensaje.isEmpty())
+            m_ultimo.mensaje = QStringLiteral(
+                "No existe una solución factible para los datos y la configuración actuales.");
         emit finalizada();
         return;
     }

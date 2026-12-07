@@ -305,10 +305,55 @@ private slots:
         servicio.generar(entradaValida(), QStringLiteral("h"));
 
         RespuestaSolver r; r.ok = true; r.factible = false;
+        r.error = QStringLiteral("El curso 1.º A necesita 41 bloques semanales y su turno «manana» "
+                                 "solo ofrece 30 franjas.\n\nReduce las horas del plan o cambia el "
+                                 "turno del curso.\n\nEntorno: 1 docentes, 1 cursos, 1 materias, "
+                                 "1 aulas.");
         puerto.responder(r);
 
         QCOMPARE(servicio.ultimoResultado().estado, Estado::NoFactible);
         QVERIFY(!servicio.ultimoResultado().presentable);
+        const QString mensaje = servicio.ultimoResultado().mensaje;
+        QVERIFY2(mensaje.contains(QStringLiteral("necesita 41 bloques")), qPrintable(mensaje));
+        QVERIFY2(mensaje.contains(QStringLiteral("Reduce las horas del plan")), qPrintable(mensaje));
+        QVERIFY2(!mensaje.contains(QStringLiteral("Entorno:")), qPrintable(mensaje));
+        QVERIFY2(!mensaje.contains(QStringLiteral("Causa (")), qPrintable(mensaje));
+    }
+
+    void noFactible_sinDetalle_usaMensajeGenerico()
+    {
+        PuertoFalso puerto;
+        ServicioGeneracion servicio(puerto, 0);
+        servicio.generar(entradaValida(), QStringLiteral("h"));
+
+        RespuestaSolver r; r.ok = true; r.factible = false;
+        puerto.responder(r);
+
+        QCOMPARE(servicio.ultimoResultado().estado, Estado::NoFactible);
+        QCOMPARE(servicio.ultimoResultado().mensaje,
+                 QStringLiteral("No existe una solución factible para los datos y la configuración "
+                                "actuales."));
+    }
+
+    /// El prefijo técnico «Causa (N)» no llega al usuario; sí la explicación y la acción.
+    void noFactible_quitaCodigosYconservaLaExplicacion()
+    {
+        PuertoFalso puerto;
+        ServicioGeneracion servicio(puerto, 0);
+        servicio.generar(entradaValida(), QStringLiteral("h"));
+
+        RespuestaSolver r; r.ok = true; r.factible = false;
+        r.error = QStringLiteral("Causa (3) conflicto de persona: el curso 1.º A necesita 41 "
+                                 "bloques y su turno solo ofrece 30 franjas.\n\nReduce las horas "
+                                 "del plan.\n\nEntorno: 1 docentes.\nWall time: 0,12 s");
+        puerto.responder(r);
+
+        const QString mensaje = servicio.ultimoResultado().mensaje;
+        QVERIFY2(mensaje.startsWith(QStringLiteral("el curso 1.º A")), qPrintable(mensaje));
+        QVERIFY2(mensaje.contains(QStringLiteral("Reduce las horas del plan.")), qPrintable(mensaje));
+        QVERIFY2(!mensaje.contains(QStringLiteral("Causa (")), qPrintable(mensaje));
+        QVERIFY2(!mensaje.contains(QStringLiteral("Entorno:")), qPrintable(mensaje));
+        QVERIFY2(!mensaje.contains(QStringLiteral("Wall time:")), qPrintable(mensaje));
     }
 
     void contratoInvalido()

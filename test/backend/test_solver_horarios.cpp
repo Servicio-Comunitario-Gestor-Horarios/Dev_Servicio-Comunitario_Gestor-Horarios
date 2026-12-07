@@ -330,7 +330,7 @@ private slots:
         // RF-6: la causa es un conflicto de asignación de docente (D3): el único docente
         // elegible solo dispone de 2 franjas para una materia de 4 bloques.
         const QString texto = resultado.errores.join("\n");
-        QVERIFY2(texto.contains("Causa (4)"), qPrintable(texto));
+        QVERIFY2(texto.contains("docente elegible"), qPrintable(texto));
     }
 
     // ── RF-6/RNF-3: al no ser factible, se informa la PRIMERA categoría de causa ──
@@ -355,7 +355,7 @@ private slots:
 
         QVERIFY(!resultado.exito);
         const QString texto = resultado.errores.join("\n");
-        QVERIFY2(texto.contains("Causa (1)"), qPrintable(texto));
+        QVERIFY2(texto.contains("no tiene turno"), qPrintable(texto));
         QVERIFY2(texto.contains("turno"), qPrintable(texto));
     }
 
@@ -383,7 +383,7 @@ private slots:
 
         QVERIFY(!resultado.exito);
         const QString texto = resultado.errores.join("\n");
-        QVERIFY2(texto.contains("Causa (2)"), qPrintable(texto));
+        QVERIFY2(texto.contains("El tipo de aula"), qPrintable(texto));
         QVERIFY2(texto.contains("«regular»"), qPrintable(texto));
     }
 
@@ -407,8 +407,8 @@ private slots:
 
         QVERIFY(!resultado.exito);
         const QString texto = resultado.errores.join("\n");
-        QVERIFY2(texto.contains("Causa (3)"), qPrintable(texto));
-        QVERIFY2(texto.contains("1|A"), qPrintable(texto));
+        QVERIFY2(texto.contains("solo ofrece"), qPrintable(texto));
+        QVERIFY2(texto.contains("1.º A"), qPrintable(texto));
     }
 
     // ── D1/D3 SIEMPRE publicadas: sin candidato disponible => INFEASIBLE, nunca éxito con 0 bloques ──
@@ -929,12 +929,12 @@ private slots:
         QVERIFY2(!resultado.exito, "10 bloques de laboratorio no caben en 1 aula × 2 días × 4 franjas");
         const QString texto = resultado.errores.join("\n");
         // Conflicto de aula, con el tipo, la demanda y la capacidad (RF-6).
-        QVERIFY2(texto.contains("Causa (2)"), qPrintable(texto));
+        QVERIFY2(texto.contains("El tipo de aula"), qPrintable(texto));
         QVERIFY2(texto.contains("«Laboratorio»"), qPrintable(texto));
         QVERIFY2(texto.contains("10 bloques"), qPrintable(texto));
         QVERIFY2(texto.contains("8 franjas"), qPrintable(texto));
         // No se libera la referencia ni se reasigna a otro tipo para hacer factible el modelo.
-        QVERIFY2(!texto.contains("Causa (4)"), qPrintable(texto));
+        QVERIFY2(!texto.contains("docente elegible"), qPrintable(texto));
     }
 
     // ── T6/RF-6: la misma saturación por tipo se informa también en modo móvil ──
@@ -963,7 +963,7 @@ private slots:
 
         QVERIFY(!resultado.exito);
         const QString texto = resultado.errores.join("\n");
-        QVERIFY2(texto.contains("Causa (2)"), qPrintable(texto));
+        QVERIFY2(texto.contains("El tipo de aula"), qPrintable(texto));
         QVERIFY2(texto.contains("«Laboratorio»"), qPrintable(texto));
         QVERIFY2(texto.contains("10 bloques"), qPrintable(texto));
         QVERIFY2(texto.contains("8 franjas"), qPrintable(texto));
@@ -995,7 +995,7 @@ private slots:
 
         QVERIFY(!resultado.exito);
         const QString texto = resultado.errores.join("\n");
-        QVERIFY2(texto.contains("Causa (2)"), qPrintable(texto));
+        QVERIFY2(texto.contains("El tipo de aula"), qPrintable(texto));
         QVERIFY2(texto.contains("«Aula de estudio»"), qPrintable(texto));
         QVERIFY2(texto.contains("10 bloques"), qPrintable(texto));
         QVERIFY2(texto.contains("6 franjas"), qPrintable(texto));
@@ -1034,8 +1034,8 @@ private slots:
 
         QVERIFY(!resultado.exito);
         const QString texto = resultado.errores.join("\n");
-        QVERIFY2(!texto.contains("Causa (2)"), qPrintable(texto));
-        QVERIFY2(texto.contains("Causa (4)"), qPrintable(texto));
+        QVERIFY2(!texto.contains("El tipo de aula"), qPrintable(texto));
+        QVERIFY2(texto.contains("docente elegible"), qPrintable(texto));
     }
 
     // ── T6/RF-6 y V17: un tipo requerido sin aulas es entrada inválida, no conflicto de aula ──
@@ -1059,9 +1059,9 @@ private slots:
 
         QVERIFY(!resultado.exito);
         const QString texto = resultado.errores.join("\n");
-        QVERIFY2(texto.contains("Causa (1)"), qPrintable(texto));
+        QVERIFY2(texto.contains("no hay ninguna aula"), qPrintable(texto));
         QVERIFY2(texto.contains("«Laboratorio»"), qPrintable(texto));
-        QVERIFY2(!texto.contains("Causa (2)"), qPrintable(texto));
+        QVERIFY2(!texto.contains("El tipo de aula"), qPrintable(texto));
     }
 
     // ── RF-6: la referencia compartida no cabe y ninguna categoría lo explica ──
@@ -1098,10 +1098,10 @@ private slots:
         const QString texto = resultado.errores.join("\n");
         // El conteo del tipo no falla (6 ≤ 6) y ninguna categoría explica la infactibilidad:
         // el desenlace es «no atribuible», sin nombrar entidades.
-        QVERIFY2(!texto.contains("Causa ("), qPrintable(texto));
-        QVERIFY2(texto.contains("no atribuible"), qPrintable(texto));
+        QVERIFY2(!texto.contains("El tipo de aula"), qPrintable(texto));
+        QVERIFY2(texto.contains("ninguna comprobación simple"), qPrintable(texto));
         QVERIFY2(!texto.contains("A1"), qPrintable(texto));
-        QVERIFY2(!texto.contains("1|A"), qPrintable(texto));
+        QVERIFY2(!texto.contains("1.º A"), qPrintable(texto));
     }
 
     // Control negativo de la corrección: con capacidad suficiente no se inventa la causa (2).
@@ -1163,9 +1163,9 @@ private slots:
 
         QVERIFY2(!resultado.exito, "2|B no tiene docente de laboratorio");
         const QString texto = resultado.errores.join("\n");
-        QVERIFY2(texto.contains("Causa (4)"), qPrintable(texto));
-        QVERIFY2(!texto.contains("Causa (2)"), qPrintable(texto));
-        QVERIFY2(texto.contains("2|B"), qPrintable(texto));
+        QVERIFY2(texto.contains("docente elegible"), qPrintable(texto));
+        QVERIFY2(!texto.contains("El tipo de aula"), qPrintable(texto));
+        QVERIFY2(texto.contains("2.º B"), qPrintable(texto));
         QVERIFY2(texto.contains("«Laboratorio»"), qPrintable(texto));
     }
 
@@ -1182,8 +1182,8 @@ private slots:
         QVERIFY2(!resultado.exito, "la referencia casi llena no aloja los 28 bloques de Aula común");
         const QString texto = resultado.errores.join("\n");
         // 28 ≤ 30 y 4 ≤ 30: el conteo por tipo pasa; ninguna categoría lo explica.
-        QVERIFY2(!texto.contains("Causa ("), qPrintable(texto));
-        QVERIFY2(texto.contains("no atribuible"), qPrintable(texto));
+        QVERIFY2(!texto.contains("El tipo de aula"), qPrintable(texto));
+        QVERIFY2(texto.contains("ninguna comprobación simple"), qPrintable(texto));
         QVERIFY2(!texto.contains("A1"), qPrintable(texto));
     }
 
@@ -1236,8 +1236,8 @@ private slots:
         const QString texto = resultado.errores.join("\n");
         // 4 ≤ 4: el conteo del tipo pasa (la referencia de 3|C sigue en la cancha: los fixtures
         // del motor no pasan por V18) y la infactibilidad se queda sin categoría.
-        QVERIFY2(!texto.contains("Causa ("), qPrintable(texto));
-        QVERIFY2(texto.contains("no atribuible"), qPrintable(texto));
+        QVERIFY2(!texto.contains("El tipo de aula"), qPrintable(texto));
+        QVERIFY2(texto.contains("ninguna comprobación simple"), qPrintable(texto));
     }
 
     // ── RF-6: con turnos distintos, el conteo del tipo no inventa un conflicto de aula ──
@@ -1254,9 +1254,9 @@ private slots:
 
         QVERIFY2(!resultado.exito, "2|B no tiene docente de laboratorio");
         const QString texto = resultado.errores.join("\n");
-        QVERIFY2(texto.contains("Causa (4)"), qPrintable(texto));
-        QVERIFY2(!texto.contains("Causa (2)"), qPrintable(texto));
-        QVERIFY2(texto.contains("2|B"), qPrintable(texto));
+        QVERIFY2(texto.contains("docente elegible"), qPrintable(texto));
+        QVERIFY2(!texto.contains("El tipo de aula"), qPrintable(texto));
+        QVERIFY2(texto.contains("2.º B"), qPrintable(texto));
         QVERIFY2(texto.contains("«Laboratorio»"), qPrintable(texto));
     }
 
@@ -1286,10 +1286,10 @@ private slots:
 
         QVERIFY2(!resultado.exito, "el titular de laboratorio solo tiene 1 franja para 2 bloques");
         const QString texto = resultado.errores.join("\n");
-        QVERIFY2(!texto.contains("Causa (2)"), qPrintable(texto));
-        QVERIFY2(texto.contains("Causa (4)"), qPrintable(texto));
+        QVERIFY2(!texto.contains("El tipo de aula"), qPrintable(texto));
+        QVERIFY2(texto.contains("docente elegible"), qPrintable(texto));
         QVERIFY2(texto.contains("«Laboratorio»"), qPrintable(texto));
-        QVERIFY2(texto.contains("1|A"), qPrintable(texto));
+        QVERIFY2(texto.contains("1.º A"), qPrintable(texto));
     }
 
     // Misma entrada con el docente SIN materias asignadas: la causa (4) es «no tiene ningún
@@ -1304,10 +1304,10 @@ private slots:
 
         QVERIFY(!resultado.exito);
         const QString texto = resultado.errores.join("\n");
-        QVERIFY2(!texto.contains("Causa (2)"), qPrintable(texto));
-        QVERIFY2(texto.contains("Causa (4)"), qPrintable(texto));
+        QVERIFY2(!texto.contains("El tipo de aula"), qPrintable(texto));
+        QVERIFY2(texto.contains("docente elegible"), qPrintable(texto));
         QVERIFY2(texto.contains("«Laboratorio»"), qPrintable(texto));
-        QVERIFY2(texto.contains("1|A"), qPrintable(texto));
+        QVERIFY2(texto.contains("1.º A"), qPrintable(texto));
     }
 
     // Control positivo: con el titular de laboratorio disponible en todo el turno el horario
@@ -1353,9 +1353,9 @@ private slots:
 
         QVERIFY(!resultado.exito);
         const QString texto = resultado.errores.join("\n");
-        QVERIFY2(!texto.contains("Causa (2)"), qPrintable(texto));
-        QVERIFY2(texto.contains("Causa (4)"), qPrintable(texto));
-        QVERIFY2(texto.contains("1|X"), qPrintable(texto));
+        QVERIFY2(!texto.contains("El tipo de aula"), qPrintable(texto));
+        QVERIFY2(texto.contains("docente elegible"), qPrintable(texto));
+        QVERIFY2(texto.contains("1.º X"), qPrintable(texto));
         QVERIFY2(texto.contains("«Laboratorio»"), qPrintable(texto));
         // Sub-motivo: el docente de laboratorio existe y es elegible, pero no dispone de franjas
         // suficientes para los 2 bloques (no es «no tiene ningún docente elegible»).
@@ -1378,10 +1378,10 @@ private slots:
 
         QVERIFY2(!resultado.exito, "1|A y 2|B no caben en la única celda (0,4)");
         const QString texto = resultado.errores.join("\n");
-        QVERIFY2(!texto.contains("Causa ("), qPrintable(texto));
-        QVERIFY2(texto.contains("no atribuible"), qPrintable(texto));
+        QVERIFY2(!texto.contains("El tipo de aula"), qPrintable(texto));
+        QVERIFY2(texto.contains("ninguna comprobación simple"), qPrintable(texto));
         QVERIFY2(!texto.contains("A1"), qPrintable(texto));
-        QVERIFY2(!texto.contains("1|A"), qPrintable(texto));
+        QVERIFY2(!texto.contains("1.º A"), qPrintable(texto));
     }
 
     // ── T14/RNF-1: la misma entrada da la misma salida, también en el caso INFEASIBLE ──

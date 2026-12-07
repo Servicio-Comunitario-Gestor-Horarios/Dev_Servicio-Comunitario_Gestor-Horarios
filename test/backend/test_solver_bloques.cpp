@@ -553,7 +553,7 @@ TEST(TestSolverBloques, causaCincoPorTotalImparDeCurso) {
 
     ASSERT_FALSE(resultado.exito);
     const QString texto = resultado.errores.join("\n");
-    EXPECT_TRUE(texto.contains(QStringLiteral("Causa (5)"))) << texto.toStdString();
+    EXPECT_TRUE(texto.contains(QStringLiteral("número impar"))) << texto.toStdString();
     EXPECT_TRUE(texto.contains(QStringLiteral("11 horas"))) << texto.toStdString();
     EXPECT_TRUE(texto.contains(QStringLiteral("impar"))) << texto.toStdString();
 }
@@ -568,7 +568,7 @@ TEST(TestSolverBloques, causaCincoPorMasAparicionesQueDias) {
 
     ASSERT_FALSE(resultado.exito);
     const QString texto = resultado.errores.join("\n");
-    EXPECT_TRUE(texto.contains(QStringLiteral("Causa (5)"))) << texto.toStdString();
+    EXPECT_TRUE(texto.contains(QStringLiteral("apariciones semanales"))) << texto.toStdString();
     EXPECT_TRUE(texto.contains(QStringLiteral("Matemática"))) << texto.toStdString();
     EXPECT_TRUE(texto.contains(QStringLiteral("6 apariciones"))) << texto.toStdString();
     EXPECT_TRUE(texto.contains(QStringLiteral("5 días"))) << texto.toStdString();
@@ -614,8 +614,8 @@ TEST(TestSolverBloques, falloDeAulaNoSeAtribuyeACausaCinco) {
     const auto resultado = solver.resolver(config);
     ASSERT_FALSE(resultado.exito);
     const QString texto = resultado.errores.join("\n");
-    EXPECT_TRUE(texto.contains(QStringLiteral("Causa (2)"))) << texto.toStdString();
-    EXPECT_FALSE(texto.contains(QStringLiteral("Causa (5)"))) << texto.toStdString();
+    EXPECT_TRUE(texto.contains(QStringLiteral("El tipo de aula"))) << texto.toStdString();
+    EXPECT_FALSE(texto.contains(QStringLiteral("número impar"))) << texto.toStdString();
 }
 
 TEST(TestSolverBloques, falloDeAulaConcretaEsNoAtribuibleNuncaCausaCinco) {
@@ -643,8 +643,8 @@ TEST(TestSolverBloques, falloDeAulaConcretaEsNoAtribuibleNuncaCausaCinco) {
     const auto resultado = solver.resolver(config);
     ASSERT_FALSE(resultado.exito);
     const QString texto = resultado.errores.join("\n");
-    EXPECT_TRUE(texto.contains(QStringLiteral("no atribuible"))) << texto.toStdString();
-    EXPECT_FALSE(texto.contains(QStringLiteral("Causa (5)"))) << texto.toStdString();
+    EXPECT_TRUE(texto.contains(QStringLiteral("ninguna comprobación simple"))) << texto.toStdString();
+    EXPECT_FALSE(texto.contains(QStringLiteral("número impar"))) << texto.toStdString();
 }
 
 // ─── Separación blanda (T5a) ────────────────────────────────────────────────

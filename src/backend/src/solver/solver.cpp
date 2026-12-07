@@ -26,6 +26,12 @@ using namespace operations_research::sat;
 
 namespace {
 
+/// Nombre legible del curso para los mensajes al usuario: «1.º A». La clave interna de
+/// identidad sigue siendo `claveCurso`.
+QString cursoLegible(int anio, const QString& seccion) {
+    return QStringLiteral("%1.º %2").arg(anio).arg(seccion);
+}
+
 int bloquesMateria(const SolverConfig& config, const PlanMateriaConfig& mc) {
     return bloques(mc.horasSemanales, config.franja_horaria.duracion_minutos);
 }
@@ -66,7 +72,10 @@ QString causaEntradaInvalida(const SolverConfig& config) {
         d.num_materias   != config.materias.size() ||
         d.num_aulas      != config.aulas.size() ||
         d.num_cursos     != config.cursos.size())
-        return QStringLiteral("Causa (1) entrada inválida: las dimensiones declaradas no coinciden con los tamaños de las listas.");
+        return QStringLiteral("La configuración del horario no es consistente: las dimensiones "
+                              "declaradas no coinciden con los datos.\n\nVuelve a cargar el "
+                              "preset; si el problema continúa, revisa la configuración de la "
+                              "generación.");
 
     QSet<QString> tiposDeAula;
     for (const AulaSolverConfig& a : config.aulas) {
@@ -76,21 +85,24 @@ QString causaEntradaInvalida(const SolverConfig& config) {
 
     for (const CursoSolverConfig& c : config.cursos) {
         if (c.turno.isEmpty())
-            return QStringLiteral("Causa (1) entrada inválida: el curso %1 no declara turno.")
-                .arg(claveCurso(c.anio, c.seccion));
+            return QStringLiteral("El curso %1 no tiene turno asignado.\n\nAsígnale un turno "
+                                  "desde Cursos.")
+                .arg(cursoLegible(c.anio, c.seccion));
         if (materiasDelCurso(config, c).isEmpty())
-            return QStringLiteral("Causa (1) entrada inválida: el curso %1 no tiene materias en su plan '%2'.")
-                .arg(claveCurso(c.anio, c.seccion)).arg(c.plan);
+            return QStringLiteral("El curso %1 no tiene materias en el plan «%2».\n\nRevisa el "
+                                  "plan de estudios o el plan asignado al curso.")
+                .arg(cursoLegible(c.anio, c.seccion)).arg(c.plan);
 
         // V17 (RF-5): el tipo requerido por una materia tiene que tener aulas. Es entrada
         // inválida, no conflicto de aula: el modelo no puede cumplir la regla de tipo.
         for (const PlanMateriaConfig& mc : materiasDelCurso(config, c)) {
             const QString clave = claveMateria(config, mc.materiaIDx);
             if (clave.isEmpty() || tiposDeAula.contains(clave)) continue;
-            return QStringLiteral("Causa (1) entrada inválida: la materia «%1» del curso %2 requiere "
-                                  "el tipo de aula «%3» y no hay ninguna aula de ese tipo.")
+            return QStringLiteral("La materia «%1» del curso %2 requiere el tipo de aula «%3» y "
+                                  "no hay ninguna aula de ese tipo.\n\nCrea un aula de ese tipo o "
+                                  "cambia el tipo de aula de la materia.")
                 .arg(nombreMateria(config, mc.materiaIDx))
-                .arg(claveCurso(c.anio, c.seccion))
+                .arg(cursoLegible(c.anio, c.seccion))
                 .arg(config.materias[mc.materiaIDx].tipo.trimmed());
         }
     }
@@ -133,8 +145,10 @@ QString causaSaturacionPorTipo(const SolverConfig& config) {
         if (demanda > capacidad) {
             // 018 (RF-6): la capacidad se explica con sus tres factores y el aforo del tipo.
             const int franjas = franjasDelTipo(config, it.key()).size();
-            return QStringLiteral("Causa (2) conflicto de aula: el tipo «%1» necesita %2 bloques y "
-                                  "sus %3 aulas ofrecen %4 plazas (%5 franjas × aforo %6).")
+            return QStringLiteral("El tipo de aula «%1» necesita %2 bloques y sus %3 aulas "
+                                  "ofrecen %4 plazas (%5 franjas × aforo %6).\n\nAmplía las "
+                                  "aulas de ese tipo, reduce las materias que lo requieren o "
+                                  "cambia su tipo de aula.")
                 .arg(it.value())
                 .arg(demanda)
                 .arg(aulas)
@@ -152,8 +166,10 @@ QString causaConflictoDePersona(const SolverConfig& config) {
         const int bloques = bloquesCurso(config, c);
         const int franjas = franjasSemanales(config, c);
         if (bloques > franjas)
-            return QStringLiteral("Causa (3) conflicto de persona: el curso %1 necesita %2 bloques y su turno «%3» solo ofrece %4 franjas semanales.")
-                .arg(claveCurso(c.anio, c.seccion)).arg(bloques).arg(c.turno).arg(franjas);
+            return QStringLiteral("El curso %1 necesita %2 bloques semanales y su turno «%3» "
+                                  "solo ofrece %4 franjas.\n\nReduce las horas del plan o cambia "
+                                  "el turno del curso.")
+                .arg(cursoLegible(c.anio, c.seccion)).arg(bloques).arg(c.turno).arg(franjas);
     }
     return {};
 }
@@ -171,12 +187,16 @@ QString causaConflictoDeAsignacion(const SolverConfig& config) {
                 if (bloquesDisponiblesDocente(config, c, p) >= bloques) { hayCandidatoSuficiente = true; break; }
             }
             const QString entidad = QStringLiteral("la materia «%1» del curso %2")
-                .arg(nombreMateria(config, mc.materiaIDx)).arg(claveCurso(c.anio, c.seccion));
+                .arg(nombreMateria(config, mc.materiaIDx)).arg(cursoLegible(c.anio, c.seccion));
             if (!hayCandidato)
-                return QStringLiteral("Causa (4) conflicto de asignación de docente: %1 no tiene ningún docente elegible.")
+                return QStringLiteral("%1 no tiene ningún docente elegible.\n\nAsígnala a un "
+                                      "docente titular o suplente que pueda dar ese plan, año y "
+                                      "turno.")
                     .arg(entidad);
             if (!hayCandidatoSuficiente)
-                return QStringLiteral("Causa (4) conflicto de asignación de docente: %1 necesita %2 bloques y ningún docente elegible dispone de tantas franjas.")
+                return QStringLiteral("%1 necesita %2 bloques y ningún docente elegible dispone "
+                                      "de tantas franjas.\n\nAsigna la materia a otro docente del "
+                                      "mismo turno o reduce sus horas.")
                     .arg(entidad).arg(bloques);
         }
     }
@@ -521,20 +541,22 @@ QStringList Solver::analizarFallo(const CpSolverResponse& response, const Solver
 
     switch (response.status()) {
         case CpSolverStatus::INFEASIBLE: {
+            // RF-6: se informa la PRIMERA categoría aplicable, en el orden de la definición
+            // «Causa de un resultado no factible». Los textos de la causa son para el usuario;
+            // el estado técnico y el entorno quedan en líneas que el servicio registra en el
+            // log y filtra del diálogo.
             errores.append(QStringLiteral("El modelo no tiene solución factible (INFEASIBLE)."));
 
-            // RF-6: se informa la PRIMERA categoría aplicable, en el orden de la definición
-            // «Causa de un resultado no factible».
             const QString causa = primeraCausaNoFactible(config);
             if (!causa.isEmpty())
                 errores.append(causa);
             else
-                errores.append(QStringLiteral("Causa: no atribuible. Ninguna categoría de (1) a (5) "
-                                              "explica el fallo; revise la capacidad de los tipos de "
-                                              "aula, las franjas de los turnos y la disponibilidad de "
-                                              "los docentes, y el diagnóstico de bloques (apariciones "
-                                              "frente a días no consecutivos, restos sin pareja del "
-                                              "mismo tipo y huecos que no caben al final)."));
+                errores.append(QStringLiteral("El cálculo no encontró una solución factible y "
+                                              "ninguna comprobación simple identifica una única "
+                                              "causa.\n\nRevisa la disponibilidad de los docentes, "
+                                              "la capacidad de las aulas por tipo y el reparto de "
+                                              "horas de las materias. El detalle técnico quedó "
+                                              "registrado en el registro de la aplicación."));
 
             errores.append(QStringLiteral("Entorno: %1 docentes, %2 cursos, %3 materias, %4 aulas.")
                 .arg(config.profesores.size())
@@ -545,13 +567,15 @@ QStringList Solver::analizarFallo(const CpSolverResponse& response, const Solver
         }
 
         case CpSolverStatus::MODEL_INVALID:
-            errores.append(QStringLiteral("El modelo CP-SAT no es válido (MODEL_INVALID)."));
-            errores.append(QStringLiteral("Causa (1) entrada inválida: la configuración no produce un modelo válido para el solver."));
+            errores.append(QStringLiteral("La configuración no permite construir el modelo del "
+                                          "horario.\n\nVuelve a cargar el preset; si el problema "
+                                          "continúa, revisa los datos de la generación."));
             break;
 
         case CpSolverStatus::UNKNOWN:
-            errores.append(QStringLiteral("El solver no determinó la factibilidad (UNKNOWN)."));
-            errores.append(QStringLiteral("Tiempo agotado o límite de exploración alcanzado; no se puede afirmar que no exista solución."));
+            errores.append(QStringLiteral("El cálculo no terminó a tiempo y no se pudo confirmar "
+                                          "si existe una solución.\n\nVuelve a intentarlo o reduce "
+                                          "el tamaño de la generación."));
             errores.append(QStringLiteral("Wall time: %1 s").arg(response.wall_time(), 0, 'f', 2));
             break;
 

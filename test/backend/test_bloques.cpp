@@ -300,8 +300,8 @@ TEST(TestBloques, causaCincoPorTotalImpar) {
     const SolverConfig config = configDeCurso({{QStringLiteral("Matemática"), 3}}, 5);
     QString motivo;
     EXPECT_TRUE(rejilla::causaCincoDeCurso(config, 0, &motivo));
-    EXPECT_TRUE(motivo.contains(QStringLiteral("Causa (5)")));
-    EXPECT_TRUE(motivo.contains(QStringLiteral("1|A")));
+    EXPECT_FALSE(motivo.contains(QStringLiteral("Causa (")));
+    EXPECT_TRUE(motivo.contains(QStringLiteral("1.º A")));
     EXPECT_TRUE(motivo.contains(QStringLiteral("3 horas")));
     EXPECT_TRUE(motivo.contains(QStringLiteral("impar")));
 }
@@ -312,7 +312,7 @@ TEST(TestBloques, causaCincoPorMasAparicionesQueDias) {
         {{QStringLiteral("Matemática"), 11}, {QStringLiteral("Historia"), 1}}, 5);
     QString motivo;
     EXPECT_TRUE(rejilla::causaCincoDeCurso(config, 0, &motivo));
-    EXPECT_TRUE(motivo.contains(QStringLiteral("Causa (5)")));
+    EXPECT_FALSE(motivo.contains(QStringLiteral("Causa (")));
     EXPECT_TRUE(motivo.contains(QStringLiteral("Matemática")));
     EXPECT_TRUE(motivo.contains(QStringLiteral("6 apariciones")));
     EXPECT_TRUE(motivo.contains(QStringLiteral("5 días")));

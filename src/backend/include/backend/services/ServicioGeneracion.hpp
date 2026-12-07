@@ -47,7 +47,7 @@ struct RespuestaSolver
     bool ok = false;          ///< El proceso respondió de forma válida.
     bool factible = false;    ///< Existe solución.
     QJsonObject salida;       ///< HorarioSalida JSON (válido solo si `ok && factible`).
-    QString error;            ///< Motivo si `!ok`.
+    QString error;            ///< Motivo si `!ok` o si `!factible`.
 };
 
 /// Puerto hacia el proceso de cálculo. El transporte real (IPC) lo implementa

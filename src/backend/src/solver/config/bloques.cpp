@@ -193,15 +193,16 @@ bool causaCincoDeCurso(const SolverConfig& config, int curso, QString* motivo) {
     if (curso < 0 || curso >= config.cursos.size()) return false;
 
     const CursoSolverConfig& cursoCfg = config.cursos[curso];
-    const QString clave = claveCurso(cursoCfg.anio, cursoCfg.seccion);
+    const QString clave = QStringLiteral("%1.º %2").arg(cursoCfg.anio).arg(cursoCfg.seccion);
 
     // 1) Total semanal impar: no se cubre con bloques de dos.
     const int total = horasDeCurso(config, curso);
     if (total % 2 != 0) {
         if (motivo)
             *motivo = QStringLiteral(
-                          "Causa (5) conflicto de bloques: el curso %1 suma %2 horas semanales "
-                          "(impar) y no se puede repartir en bloques de dos.")
+                          "El curso %1 suma %2 horas semanales (un número impar) y no se puede "
+                          "repartir en bloques de dos.\n\nAjusta las horas del plan para que la "
+                          "semana sume un número par.")
                           .arg(clave)
                           .arg(total);
         return true;
@@ -219,8 +220,9 @@ bool causaCincoDeCurso(const SolverConfig& config, int curso, QString* motivo) {
                     : QString::number(mc.materiaIDx);
             if (motivo)
                 *motivo = QStringLiteral(
-                              "Causa (5) conflicto de bloques: la materia «%1» del curso %2 "
-                              "necesita %3 apariciones y la semana solo tiene %4 días.")
+                              "La materia «%1» del curso %2 necesita %3 apariciones semanales y "
+                              "la semana solo tiene %4 días.\n\nReduce sus horas semanales o "
+                              "reparte la materia en menos apariciones.")
                               .arg(nombre)
                               .arg(clave)
                               .arg(apariciones)
