@@ -8,6 +8,7 @@
 #include <backend/database/DatabaseManager.hpp>
 #include <backend/services/NucleoDatos.hpp>
 
+#include "services/preferencias_docente_ui.hpp"
 #include "services/rejilla_docente.hpp"
 #include "views/teacher_list_widget.hpp"
 
@@ -135,6 +136,40 @@ private slots:
 
         QCOMPARE(grid->columnCount(), 3);
         QCOMPARE(grid->horizontalHeaderItem(2)->text(), QStringLiteral("Miércoles"));
+    }
+
+    void preferenciasDocente_migraLaClaveAnteriorALaCedulaNormalizada()
+    {
+        PreferenciasDocenteUI::usarOrganizacion(
+            QStringLiteral("LiceoRobertSerraPruebaMigracion"),
+            QStringLiteral("GestorHorariosPruebaMigracion"));
+        PreferenciasDocenteUI::limpiar();
+
+        {
+            QSettings settings(QStringLiteral("LiceoRobertSerraPruebaMigracion"),
+                               QStringLiteral("GestorHorariosPruebaMigracion"));
+            settings.setValue(QStringLiteral("docentes/1/turno"), QStringLiteral("Mañana"));
+            settings.setValue(QStringLiteral("docentes/1/plan"), QStringLiteral("31059"));
+            settings.setValue(QStringLiteral("docentes/1/anio"), 3);
+            settings.sync();
+        }
+
+        const PreferenciasDocenteUI::Preferencia recuperada =
+            PreferenciasDocenteUI::leer(QStringLiteral("00000001"));
+        QCOMPARE(recuperada.turno, QStringLiteral("Mañana"));
+        QCOMPARE(recuperada.plan, QStringLiteral("31059"));
+        QCOMPARE(recuperada.anio, 3);
+
+        QSettings settings(QStringLiteral("LiceoRobertSerraPruebaMigracion"),
+                           QStringLiteral("GestorHorariosPruebaMigracion"));
+        QVERIFY(!settings.contains(QStringLiteral("docentes/1/turno")));
+        QVERIFY(settings.contains(QStringLiteral("docentes/00000001/turno")));
+        QCOMPARE(settings.value(QStringLiteral("docentes/00000001/turno")).toString(),
+                 QStringLiteral("Mañana"));
+
+        PreferenciasDocenteUI::limpiar();
+        PreferenciasDocenteUI::usarOrganizacion(QStringLiteral("LiceoRobertSerra"),
+                                                QStringLiteral("GestorHorarios"));
     }
 };
 

@@ -27,4 +27,14 @@ namespace Migracion
     /// expanden a 1.º–5.º con las mismas horas; los planes con varios cursos se
     /// copian tal cual. No gestiona transacciones ni `PRAGMA foreign_keys`.
     bool migrarV9aV10(QSqlDatabase& db);
+
+    /// Migra el esquema v10 al v11 conservando los datos.
+    ///
+    /// Normaliza las cédulas numéricas de 1–5 dígitos rellenándolas con ceros a
+    /// la izquierda hasta 8 (`1` → `00000001`). Actualiza las referencias en
+    /// `Disponibilidad_Profesor`, `Preferencia_Profesor`, `Profesor_Materia` y
+    /// `Profesor_Materia_Suplente`. Las cédulas de 6–9 dígitos y las no numéricas
+    /// se conservan; una colisión de destino revierte la migración. No gestiona
+    /// transacciones ni `PRAGMA foreign_keys`.
+    bool migrarV10aV11(QSqlDatabase& db);
 }

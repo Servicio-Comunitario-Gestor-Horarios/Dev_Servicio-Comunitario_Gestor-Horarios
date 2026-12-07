@@ -185,8 +185,8 @@ private slots:
         QVERIFY(materia.ok);
         QVERIFY(m_carga->asignarCarga("IS-2026", materia.valor.id, 2, 3).ok);
 
-        QVERIFY(m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com").ok);
-        QVERIFY(m_profesor->asignarMateria("P1", materia.valor.id, "IS-2026"));
+        QVERIFY(m_nucleo->crearDocente("10000001", "Ana Pérez", "ana@test.com").ok);
+        QVERIFY(m_profesor->asignarMateria("10000001", materia.valor.id, "IS-2026"));
 
         auto curso = m_nucleo->crearCurso(1, "A");
         QVERIFY(curso.ok);
@@ -229,24 +229,24 @@ private slots:
         QVERIFY(materia.ok);
         QVERIFY(m_nucleo->crearPlan("IS-2026", "Ingeniería").ok);
         QVERIFY(m_carga->asignarCarga("IS-2026", materia.valor.id, 1, 4).ok);
-        QVERIFY(m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com").ok);
-        QVERIFY(m_profesor->asignarMateria("P1", materia.valor.id, "IS-2026"));
+        QVERIFY(m_nucleo->crearDocente("10000001", "Ana Pérez", "ana@test.com").ok);
+        QVERIFY(m_profesor->asignarMateria("10000001", materia.valor.id, "IS-2026"));
 
         FranjaHoraria franja;
         franja.dia = 1;
         franja.inicio = QTime(8, 0);
         franja.fin = QTime(10, 0);
-        QVERIFY(m_profesor->agregarDisponibilidad("P1", franja).ok);
+        QVERIFY(m_profesor->agregarDisponibilidad("10000001", franja).ok);
 
         FranjaHoraria preferida;
         preferida.dia = 2;
         preferida.inicio = QTime(14, 0);
         preferida.fin = QTime(16, 0);
-        QVERIFY(m_nucleo->agregarPreferencia("P1", preferida,
+        QVERIFY(m_nucleo->agregarPreferencia("10000001", preferida,
                                              SentidoPreferencia::Evitada).ok);
 
         const auto dependencias =
-            m_nucleo->dependientesDe(QStringLiteral("profesor"), QStringLiteral("P1"));
+            m_nucleo->dependientesDe(QStringLiteral("profesor"), QStringLiteral("10000001"));
 
         QCOMPARE(contarDominio(dependencias, QStringLiteral("profesor_materia")), 1);
         QCOMPARE(contarDominio(dependencias, QStringLiteral("disponibilidad")), 1);
@@ -338,9 +338,9 @@ private slots:
         auto materia = m_nucleo->crearMateria("Matemática", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
         QVERIFY(m_carga->asignarCarga("31059", materia.valor.id, 1, 4).ok);
-        QVERIFY(m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com").ok);
-        QVERIFY(m_profesor->asignarMateria("P1", materia.valor.id, "31059"));
-        QVERIFY(m_profesor->asignarMateriaSuplente("P1", materia.valor.id, "31059"));
+        QVERIFY(m_nucleo->crearDocente("10000001", "Ana Pérez", "ana@test.com").ok);
+        QVERIFY(m_profesor->asignarMateria("10000001", materia.valor.id, "31059"));
+        QVERIFY(m_profesor->asignarMateriaSuplente("10000001", materia.valor.id, "31059"));
 
         QCOMPARE(contar(QStringLiteral("Profesor_Materia")), 1);
         QCOMPARE(contar(QStringLiteral("Profesor_Materia_Suplente")), 1);
@@ -362,9 +362,9 @@ private slots:
         QVERIFY(materia.ok);
         QVERIFY(m_carga->asignarCarga("IS-2026", materia.valor.id, 2, 3).ok);
 
-        QVERIFY(m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com").ok);
-        QVERIFY(m_profesor->asignarMateria("P1", materia.valor.id, "IS-2026"));
-        QVERIFY(m_profesor->asignarMateriaSuplente("P1", materia.valor.id, "IS-2026"));
+        QVERIFY(m_nucleo->crearDocente("10000001", "Ana Pérez", "ana@test.com").ok);
+        QVERIFY(m_profesor->asignarMateria("10000001", materia.valor.id, "IS-2026"));
+        QVERIFY(m_profesor->asignarMateriaSuplente("10000001", materia.valor.id, "IS-2026"));
 
         auto curso = m_nucleo->crearCurso(1, "A");
         QVERIFY(curso.ok);
@@ -428,26 +428,26 @@ private slots:
 
     void eliminarConCascada_profesor_borraDisponibilidadYPreferencias()
     {
-        QVERIFY(m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com").ok);
+        QVERIFY(m_nucleo->crearDocente("10000001", "Ana Pérez", "ana@test.com").ok);
 
         FranjaHoraria disponibilidad;
         disponibilidad.dia = 1;
         disponibilidad.inicio = QTime(8, 0);
         disponibilidad.fin = QTime(10, 0);
-        QVERIFY(m_profesor->agregarDisponibilidad("P1", disponibilidad).ok);
+        QVERIFY(m_profesor->agregarDisponibilidad("10000001", disponibilidad).ok);
 
         FranjaHoraria preferida;
         preferida.dia = 2;
         preferida.inicio = QTime(14, 0);
         preferida.fin = QTime(16, 0);
-        QVERIFY(m_nucleo->agregarPreferencia("P1", preferida,
+        QVERIFY(m_nucleo->agregarPreferencia("10000001", preferida,
                                              SentidoPreferencia::Preferida).ok);
 
         QCOMPARE(contar(QStringLiteral("Disponibilidad_Profesor")), 1);
         QCOMPARE(contar(QStringLiteral("Preferencia_Profesor")), 1);
 
         QVERIFY(m_nucleo->eliminarConCascada(QStringLiteral("profesor"),
-                                             QStringLiteral("P1")));
+                                             QStringLiteral("10000001")));
 
         QCOMPARE(m_nucleo->listarDocentes().valor.size(), 0);
         QCOMPARE(contar(QStringLiteral("Disponibilidad_Profesor")), 0);
@@ -457,14 +457,14 @@ private slots:
     /// Un fallo al borrar el docente revierte también sus hijas (RNF-4).
     void eliminarConCascada_profesor_atomico_falloDejaTodoIntacto()
     {
-        QVERIFY(m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com").ok);
+        QVERIFY(m_nucleo->crearDocente("10000001", "Ana Pérez", "ana@test.com").ok);
 
         FranjaHoraria franja;
         franja.dia = 1;
         franja.inicio = QTime(8, 0);
         franja.fin = QTime(10, 0);
-        QVERIFY(m_profesor->agregarDisponibilidad("P1", franja).ok);
-        QVERIFY(m_nucleo->agregarPreferencia("P1", franja,
+        QVERIFY(m_profesor->agregarDisponibilidad("10000001", franja).ok);
+        QVERIFY(m_nucleo->agregarPreferencia("10000001", franja,
                                              SentidoPreferencia::Preferida).ok);
 
         // El trigger aborta al borrar el docente, después de borrar sus hijas.
@@ -473,7 +473,7 @@ private slots:
             "BEGIN SELECT RAISE(ABORT, 'fallo simulado en cascada'); END;")));
 
         QVERIFY(!m_nucleo->eliminarConCascada(QStringLiteral("profesor"),
-                                              QStringLiteral("P1")));
+                                              QStringLiteral("10000001")));
 
         // Nada aplicado: docente, disponibilidad y preferencia siguen ahí.
         QCOMPARE(m_nucleo->listarDocentes().valor.size(), 1);
@@ -483,7 +483,7 @@ private slots:
         // Retirado el trigger, la cascada vuelve a funcionar.
         QVERIFY(ejecutar(QStringLiteral("DROP TRIGGER fallo_cascada")));
         QVERIFY(m_nucleo->eliminarConCascada(QStringLiteral("profesor"),
-                                             QStringLiteral("P1")));
+                                             QStringLiteral("10000001")));
         QCOMPARE(contar(QStringLiteral("Preferencia_Profesor")), 0);
     }
 

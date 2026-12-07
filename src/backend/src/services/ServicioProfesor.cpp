@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <QDebug>
+#include <QRegularExpression>
 #include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -20,6 +21,37 @@ namespace
     QString planAlmacenado(const QString& plan)
     {
         return plan.isNull() ? QStringLiteral("") : plan.trimmed();
+    }
+
+    /// Cédula de un docente nuevo: 6–9 dígitos y no todo ceros.
+    bool validarCedula(const QString& id, QString& error)
+    {
+        static const QRegularExpression formato(QStringLiteral("^[0-9]{6,9}$"));
+        const QString cedula = id.trimmed();
+
+        if (!formato.match(cedula).hasMatch())
+        {
+            error = QStringLiteral(
+                "La cédula debe tener entre 6 y 9 dígitos numéricos.");
+            return false;
+        }
+
+        bool soloCeros = true;
+        for (const QChar c : cedula)
+        {
+            if (c != QLatin1Char('0'))
+            {
+                soloCeros = false;
+                break;
+            }
+        }
+        if (soloCeros)
+        {
+            error = QStringLiteral("La cédula no puede ser todo ceros.");
+            return false;
+        }
+
+        return true;
     }
 
     /// Materias que el docente ya tenía sin plan (filas heredadas de versiones
@@ -246,6 +278,9 @@ Resultado<ProfesorDTO> ServicioProfesor::crearProfesor(const QString& id,
                                                        const QString& telefono) {
     QString error;
     if (!validarProfesor(id, nombre, email, error)) {
+        return Resultado<ProfesorDTO>::error(error);
+    }
+    if (!validarCedula(id, error)) {
         return Resultado<ProfesorDTO>::error(error);
     }
 

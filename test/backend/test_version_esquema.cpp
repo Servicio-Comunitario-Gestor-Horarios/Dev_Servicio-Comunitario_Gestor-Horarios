@@ -170,9 +170,9 @@ private:
 
 private slots:
 
-    void versionActual_esDiez()
+    void versionActual_esOnce()
     {
-        QCOMPARE(VersionEsquema::VERSION_ESQUEMA_ACTUAL, 10);
+        QCOMPARE(VersionEsquema::VERSION_ESQUEMA_ACTUAL, 11);
     }
 
     // ─── decidirApertura ────────────────────────────────────────────────────
@@ -365,6 +365,99 @@ private slots:
             "WHERE codigo_PlanEstudio = 'GLOBAL' AND id_Materia = 1 AND curso = 5")));
         QVERIFY(cuenta.next());
         QCOMPARE(cuenta.value(0).toInt(), 4);
+
+        cerrarBase(db);
+    }
+
+    void migrarV10aV11_normalizaCedulasYActualizaReferencias()
+    {
+        QSqlDatabase db = abrirBaseEnMemoria();
+        QVERIFY(VersionEsquema::crearEsquema(db));
+
+        QSqlQuery datos(db);
+        QVERIFY(datos.exec(QStringLiteral(
+            "INSERT INTO Profesores (id, nombre, email) VALUES "
+            "('1', 'Docente Uno', 'uno@test.com'), "
+            "('2', 'Docente Dos', 'dos@test.com')")));
+        QVERIFY(datos.exec(QStringLiteral(
+            "INSERT INTO Materias (nombre, id_tipo_aula) "
+            "SELECT 'Matemática', id FROM TiposAula WHERE clave = 'aula de estudio'")));
+        QVERIFY(datos.exec(QStringLiteral(
+            "INSERT INTO Disponibilidad_Profesor (id_Profesor, dia, hora_inicio, hora_fin) "
+            "VALUES ('1', '1', '08:00', '10:00')")));
+        QVERIFY(datos.exec(QStringLiteral(
+            "INSERT INTO Preferencia_Profesor "
+            "(id_Profesor, dia, hora_inicio, hora_fin, sentido) "
+            "VALUES ('1', '2', '14:00', '16:00', 'evitada')")));
+        QVERIFY(datos.exec(QStringLiteral(
+            "INSERT INTO Profesor_Materia (id_Profesor, id_Materia, codigo_PlanEstudio) "
+            "VALUES ('1', 1, '')")));
+        QVERIFY(datos.exec(QStringLiteral(
+            "INSERT INTO Profesor_Materia_Suplente "
+            "(id_Profesor, id_Materia, codigo_PlanEstudio) VALUES ('2', 1, '')")));
+        QVERIFY(VersionEsquema::fijarVersionEsquema(db, 10));
+
+        QVERIFY(VersionEsquema::migrarEsquema(db, 10));
+        QCOMPARE(VersionEsquema::leerVersionEsquema(db),
+                 VersionEsquema::VERSION_ESQUEMA_ACTUAL);
+
+        QSqlQuery comprobar(db);
+        QVERIFY(comprobar.exec(QStringLiteral("SELECT id FROM Profesores ORDER BY id")));
+        QVERIFY(comprobar.next());
+        QCOMPARE(comprobar.value(0).toString(), QStringLiteral("00000001"));
+        QVERIFY(comprobar.next());
+        QCOMPARE(comprobar.value(0).toString(), QStringLiteral("00000002"));
+        QVERIFY(!comprobar.next());
+
+        const struct {
+            const char* tabla;
+            const char* esperado;
+        } referencias[] = {
+            {"Disponibilidad_Profesor", "00000001"},
+            {"Preferencia_Profesor", "00000001"},
+            {"Profesor_Materia", "00000001"},
+            {"Profesor_Materia_Suplente", "00000002"},
+        };
+        for (const auto& ref : referencias)
+        {
+            QVERIFY2(comprobar.exec(QStringLiteral("SELECT DISTINCT id_Profesor FROM %1")
+                                        .arg(QString::fromLatin1(ref.tabla))),
+                     qPrintable(comprobar.lastError().text()));
+            QVERIFY(comprobar.next());
+            QCOMPARE(comprobar.value(0).toString(), QString::fromLatin1(ref.esperado));
+            QVERIFY(!comprobar.next());
+        }
+
+        // No se pierde ninguna fila.
+        QVERIFY(comprobar.exec(QStringLiteral("SELECT COUNT(*) FROM Profesor_Materia")));
+        QVERIFY(comprobar.next());
+        QCOMPARE(comprobar.value(0).toInt(), 1);
+
+        cerrarBase(db);
+    }
+
+    void migrarV10aV11_colisionDeCedulas_revierte()
+    {
+        QSqlDatabase db = abrirBaseEnMemoria();
+        QVERIFY(VersionEsquema::crearEsquema(db));
+
+        QSqlQuery datos(db);
+        QVERIFY(datos.exec(QStringLiteral(
+            "INSERT INTO Profesores (id, nombre, email) VALUES "
+            "('1', 'Docente Corto', 'corto@test.com'), "
+            "('00000001', 'Docente Largo', 'largo@test.com')")));
+        QVERIFY(VersionEsquema::fijarVersionEsquema(db, 10));
+
+        QVERIFY(!VersionEsquema::migrarEsquema(db, 10));
+        QCOMPARE(VersionEsquema::leerVersionEsquema(db), 10);
+
+        QSqlQuery comprobar(db);
+        QVERIFY(comprobar.exec(QStringLiteral("SELECT id FROM Profesores ORDER BY id")));
+        QVERIFY(comprobar.next());
+        QCOMPARE(comprobar.value(0).toString(), QStringLiteral("00000001"));
+        QVERIFY(comprobar.next());
+        QCOMPARE(comprobar.value(0).toString(), QStringLiteral("1"));
+        QVERIFY(!comprobar.next());
 
         cerrarBase(db);
     }
@@ -1139,7 +1232,7 @@ private slots:
         // Cambiar el DDL sin subir la versión vuelve a romper las bases de los
         // usuarios: la marca ya no las distingue y solo el catálogo las rechaza.
         // Las entradas 2–5 son históricas: se calcularon con el resumen de solo tablas.
-        // Este test solo compara la entrada de VERSION_ESQUEMA_ACTUAL (v10), calculada con
+        // Este test solo compara la entrada de VERSION_ESQUEMA_ACTUAL (v11), calculada con
         // tablas, índices y disparadores.
         static const struct { int version; const char* huella; } HUELLAS_CONOCIDAS[] = {
             { 2, "b7684333c36458b0529308f9130e2a3b105c4cd4086b5f0e470a26ca917eb882" },
@@ -1157,6 +1250,8 @@ private slots:
             { 9, "e31538854202d03e87d9958d356396f25596d4550aa84f545b90499b1b45b93c" },
             // v10: la carga plan-materia se identifica también por año.
             { 10, "1fa8851177247e0ceb2f8229e9ae6b5e182076dc09fe6eda10373502cfd15f73" },
+            // v11: normaliza cédulas; el DDL no cambia respecto a v10.
+            { 11, "1fa8851177247e0ceb2f8229e9ae6b5e182076dc09fe6eda10373502cfd15f73" },
         };
 
         QSqlDatabase db = abrirBaseEnMemoria();

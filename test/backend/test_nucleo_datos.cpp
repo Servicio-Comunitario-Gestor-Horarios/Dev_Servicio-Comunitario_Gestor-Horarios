@@ -160,21 +160,21 @@ private slots:
 
     void docentes_altaModificacionBaja()
     {
-        auto creado = m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com", "555");
+        auto creado = m_nucleo->crearDocente("10000001", "Ana Pérez", "ana@test.com", "555");
         QVERIFY(creado.ok);
         QCOMPARE(m_nucleo->listarDocentes().valor.size(), 1);
 
         auto actualizado =
-            m_nucleo->actualizarDocente("P1", "Ana Gómez", "ana@test.com", "777");
+            m_nucleo->actualizarDocente("10000001", "Ana Gómez", "ana@test.com", "777");
         QVERIFY(actualizado.ok);
         QCOMPARE(m_nucleo->listarDocentes().valor.first().nombre, QStringLiteral("Ana Gómez"));
 
         // La baja del docente arrastra sus preferencias (mismo camino que `eliminarConCascada`).
-        QVERIFY(m_nucleo->agregarPreferencia("P1", franja(1, 8, 0, 10, 0),
+        QVERIFY(m_nucleo->agregarPreferencia("10000001", franja(1, 8, 0, 10, 0),
                                              SentidoPreferencia::Preferida).ok);
         QCOMPARE(contarTabla(QStringLiteral("Preferencia_Profesor")), 1);
 
-        QVERIFY(m_nucleo->eliminarDocente("P1"));
+        QVERIFY(m_nucleo->eliminarDocente("10000001"));
         QVERIFY(m_nucleo->listarDocentes().valor.isEmpty());
         QCOMPARE(contarTabla(QStringLiteral("Preferencia_Profesor")), 0);
     }
@@ -403,15 +403,15 @@ private slots:
 
     void preferencias_fachadaAltaListadoEdicionBajaYlimpieza()
     {
-        QVERIFY(m_nucleo->crearDocente(QStringLiteral("P-PREF"), QStringLiteral("Docente Pref"),
+        QVERIFY(m_nucleo->crearDocente(QStringLiteral("10000003"), QStringLiteral("Docente Pref"),
                                        QStringLiteral("pref@centro.edu")).ok);
 
-        auto alta = m_nucleo->agregarPreferencia(QStringLiteral("P-PREF"), franja(1, 8, 0, 10, 0),
+        auto alta = m_nucleo->agregarPreferencia(QStringLiteral("10000003"), franja(1, 8, 0, 10, 0),
                                                  SentidoPreferencia::Preferida);
         QVERIFY2(alta.ok, qPrintable(alta.mensajeError));
         QVERIFY(alta.valor.id > 0);
 
-        auto lista = m_nucleo->listarPreferencias(QStringLiteral("P-PREF"));
+        auto lista = m_nucleo->listarPreferencias(QStringLiteral("10000003"));
         QVERIFY2(lista.ok, qPrintable(lista.mensajeError));
         QCOMPARE(lista.valor.size(), 1);
         QCOMPARE(lista.valor.first().franja.dia, 1);
@@ -425,16 +425,16 @@ private slots:
         auto baja = m_nucleo->eliminarPreferencia(alta.valor.id);
         QVERIFY2(baja.ok, qPrintable(baja.mensajeError));
         QVERIFY(baja.valor);
-        QVERIFY(m_nucleo->listarPreferencias(QStringLiteral("P-PREF")).valor.isEmpty());
+        QVERIFY(m_nucleo->listarPreferencias(QStringLiteral("10000003")).valor.isEmpty());
 
-        QVERIFY(m_nucleo->agregarPreferencia(QStringLiteral("P-PREF"), franja(1, 8, 0, 10, 0),
+        QVERIFY(m_nucleo->agregarPreferencia(QStringLiteral("10000003"), franja(1, 8, 0, 10, 0),
                                              SentidoPreferencia::Preferida).ok);
-        QVERIFY(m_nucleo->agregarPreferencia(QStringLiteral("P-PREF"), franja(3, 8, 0, 10, 0),
+        QVERIFY(m_nucleo->agregarPreferencia(QStringLiteral("10000003"), franja(3, 8, 0, 10, 0),
                                              SentidoPreferencia::Evitada).ok);
-        auto limpieza = m_nucleo->limpiarPreferencias(QStringLiteral("P-PREF"));
+        auto limpieza = m_nucleo->limpiarPreferencias(QStringLiteral("10000003"));
         QVERIFY2(limpieza.ok, qPrintable(limpieza.mensajeError));
         QCOMPARE(limpieza.valor, 2);
-        QVERIFY(m_nucleo->listarPreferencias(QStringLiteral("P-PREF")).valor.isEmpty());
+        QVERIFY(m_nucleo->listarPreferencias(QStringLiteral("10000003")).valor.isEmpty());
     }
 
     /// Una escritura fallida queda pendiente y el reintento la aplica (RF-3).
@@ -442,7 +442,7 @@ private slots:
     {
         // Docente inexistente: el alta falla y no se descarta: queda pendiente.
         const auto fallida = m_nucleo->agregarPreferencia(
-            QStringLiteral("P-PEND"), franja(1, 8, 0, 10, 0), SentidoPreferencia::Preferida);
+            QStringLiteral("10000004"), franja(1, 8, 0, 10, 0), SentidoPreferencia::Preferida);
         QVERIFY(!fallida.ok);
         QVERIFY(m_nucleo->hayPendientes());
 
@@ -452,13 +452,13 @@ private slots:
         QCOMPARE(pendientes.first().tipo, TipoOperacion::Alta);
 
         // Se crea el docente y el reintento aplica el cambio; el pendiente desaparece.
-        QVERIFY(m_nucleo->crearDocente(QStringLiteral("P-PEND"), QStringLiteral("Docente Pend"),
+        QVERIFY(m_nucleo->crearDocente(QStringLiteral("10000004"), QStringLiteral("Docente Pend"),
                                        QStringLiteral("pend@centro.edu")).ok);
         const auto reintento = m_nucleo->reintentarPendiente(pendientes.first().id);
         QVERIFY2(reintento.ok, qPrintable(reintento.mensajeError));
         QVERIFY(reintento.valor);
         QVERIFY(!m_nucleo->hayPendientes());
-        QCOMPARE(m_nucleo->listarPreferencias(QStringLiteral("P-PEND")).valor.size(), 1);
+        QCOMPARE(m_nucleo->listarPreferencias(QStringLiteral("10000004")).valor.size(), 1);
     }
 
     // ─── Catálogo de tipos de aula ──────────────────────────────────────────
@@ -521,7 +521,7 @@ private slots:
         QVERIFY(m_nucleo->crearPlan("IS-2026", "Ingeniería de Sistemas").ok);
         QVERIFY(m_nucleo->crearTurno("Mañana", QTime(7, 0), QTime(12, 0), 5).ok);
         QVERIFY(m_nucleo->agregarEvento("Mañana", "Receso", 2, 10).ok);
-        QVERIFY(m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com").ok);
+        QVERIFY(m_nucleo->crearDocente("10000001", "Ana Pérez", "ana@test.com").ok);
         QVERIFY(m_nucleo->crearAula("Aula 1", 30, "Edificio A", QString(),
                                     m_idTipoAula).ok);
         auto materia = m_nucleo->crearMateria("Matemática", QString(), m_idTipoAula);
@@ -546,7 +546,7 @@ private slots:
         QCOMPARE(cursos.first().seccion, QStringLiteral("A"));
 
         // Una baja también persiste tras reapertura.
-        QVERIFY(m_nucleo->eliminarDocente("P1"));
+        QVERIFY(m_nucleo->eliminarDocente("10000001"));
         cerrarBase();
         abrirBase();
         QVERIFY(m_nucleo->listarDocentes().valor.isEmpty());
@@ -556,7 +556,7 @@ private slots:
 
     void docentes_guardarFichaCompleta_persisteTodo()
     {
-        QVERIFY(m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com").ok);
+        QVERIFY(m_nucleo->crearDocente("10000001", "Ana Pérez", "ana@test.com").ok);
         auto mat1 = m_nucleo->crearMateria("Matemática", QString(), m_idTipoAula);
         auto mat2 = m_nucleo->crearMateria("Física", QString(), m_idTipoAula);
         QVERIFY(mat1.ok && mat2.ok);
@@ -570,7 +570,7 @@ private slots:
         disponibilidad.append(franja(2, 9, 0, 10, 0));
 
         PreferenciaDTO preferencia;
-        preferencia.idProfesor = "P1";
+        preferencia.idProfesor = "10000001";
         preferencia.franja = franja(3, 11, 0, 12, 0);
         preferencia.sentido = SentidoPreferencia::Preferida;
 
@@ -589,11 +589,11 @@ private slots:
         suplentes.append(suplente);
 
         QString error;
-        QVERIFY2(m_nucleo->guardarFichaDocente("P1", disponibilidad, preferencias,
+        QVERIFY2(m_nucleo->guardarFichaDocente("10000001", disponibilidad, preferencias,
                                                titulares, suplentes, &error),
                  qPrintable(error));
 
-        auto guardado = m_nucleo->obtenerDocente("P1");
+        auto guardado = m_nucleo->obtenerDocente("10000001");
         QVERIFY(guardado.ok);
         QCOMPARE(guardado.valor.disponibilidad.size(), 2);
         QCOMPARE(guardado.valor.preferencias.size(), 1);
@@ -604,7 +604,7 @@ private slots:
         // La ficha sobrevive al cierre y reapertura de la base.
         cerrarBase();
         abrirBase();
-        const auto reabierto = m_nucleo->obtenerDocente("P1");
+        const auto reabierto = m_nucleo->obtenerDocente("10000001");
         QVERIFY(reabierto.ok);
         QCOMPARE(reabierto.valor.disponibilidad.size(), 2);
         QCOMPARE(reabierto.valor.preferencias.size(), 1);
@@ -612,9 +612,9 @@ private slots:
         QCOMPARE(reabierto.valor.materiasSuplentes.size(), 1);
 
         // Un segundo guardado con listas vacías deja la ficha limpia.
-        QVERIFY2(m_nucleo->guardarFichaDocente("P1", {}, {}, {}, {}, &error),
+        QVERIFY2(m_nucleo->guardarFichaDocente("10000001", {}, {}, {}, {}, &error),
                  qPrintable(error));
-        guardado = m_nucleo->obtenerDocente("P1");
+        guardado = m_nucleo->obtenerDocente("10000001");
         QVERIFY(guardado.valor.disponibilidad.isEmpty());
         QVERIFY(guardado.valor.preferencias.isEmpty());
         QVERIFY(guardado.valor.materias.isEmpty());
@@ -623,7 +623,7 @@ private slots:
 
     void docentes_guardarFichaInvalida_noCambiaNada()
     {
-        QVERIFY(m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com").ok);
+        QVERIFY(m_nucleo->crearDocente("10000001", "Ana Pérez", "ana@test.com").ok);
         auto materia = m_nucleo->crearMateria("Matemática", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
         QVERIFY(m_nucleo->crearPlanCompleto(
@@ -639,16 +639,16 @@ private slots:
         titulares.append(titular);
 
         QString error;
-        QVERIFY2(m_nucleo->guardarFichaDocente("P1", validas, {}, titulares, {}, &error),
+        QVERIFY2(m_nucleo->guardarFichaDocente("10000001", validas, {}, titulares, {}, &error),
                  qPrintable(error));
 
         // Una franja con inicio >= fin debe abortar sin tocar lo ya guardado.
         QVector<FranjaHoraria> invalidas;
         invalidas.append(franja(1, 10, 0, 9, 0));
-        QVERIFY(!m_nucleo->guardarFichaDocente("P1", invalidas, {}, {}, {}, &error));
+        QVERIFY(!m_nucleo->guardarFichaDocente("10000001", invalidas, {}, {}, {}, &error));
         QVERIFY(!error.isEmpty());
 
-        const auto despues = m_nucleo->obtenerDocente("P1");
+        const auto despues = m_nucleo->obtenerDocente("10000001");
         QVERIFY(despues.ok);
         QCOMPARE(despues.valor.disponibilidad.size(), 1);
         QCOMPARE(despues.valor.disponibilidad.first().franja.inicio, QTime(7, 0));
@@ -657,7 +657,7 @@ private slots:
 
     void docentes_mismaMateriaEnPlanesDistintos_permiteTitularYSuplente()
     {
-        QVERIFY(m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com").ok);
+        QVERIFY(m_nucleo->crearDocente("10000001", "Ana Pérez", "ana@test.com").ok);
         auto materia = m_nucleo->crearMateria("Matemática", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
         QVERIFY(m_nucleo->crearPlanCompleto(
@@ -675,11 +675,11 @@ private slots:
         suplente.plan = QStringLiteral("31060");
 
         QString error;
-        QVERIFY2(m_nucleo->guardarFichaDocente("P1", {}, {}, {titular}, {suplente},
+        QVERIFY2(m_nucleo->guardarFichaDocente("10000001", {}, {}, {titular}, {suplente},
                                                &error),
                  qPrintable(error));
 
-        const auto guardado = m_nucleo->obtenerDocente("P1");
+        const auto guardado = m_nucleo->obtenerDocente("10000001");
         QVERIFY(guardado.ok);
         QCOMPARE(guardado.valor.materias.size(), 1);
         QCOMPARE(guardado.valor.materias.first().plan, QStringLiteral("31059"));
@@ -689,7 +689,7 @@ private slots:
 
     void docentes_asignacionSinPlan_falla()
     {
-        QVERIFY(m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com").ok);
+        QVERIFY(m_nucleo->crearDocente("10000001", "Ana Pérez", "ana@test.com").ok);
         auto materia = m_nucleo->crearMateria("Matemática", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
         QVERIFY(m_nucleo->crearPlanCompleto(
@@ -700,11 +700,11 @@ private slots:
         sinPlan.id = materia.valor.id;
 
         QString error;
-        QVERIFY(!m_nucleo->guardarFichaDocente("P1", {}, {}, {sinPlan}, {}, &error));
+        QVERIFY(!m_nucleo->guardarFichaDocente("10000001", {}, {}, {sinPlan}, {}, &error));
         QVERIFY(!error.isEmpty());
 
         // El guardado falló completo: no quedó ninguna materia ni suplente.
-        const auto despues = m_nucleo->obtenerDocente("P1");
+        const auto despues = m_nucleo->obtenerDocente("10000001");
         QVERIFY(despues.ok);
         QVERIFY(despues.valor.materias.isEmpty());
         QVERIFY(despues.valor.materiasSuplentes.isEmpty());
@@ -712,7 +712,7 @@ private slots:
 
     void docentes_materiaTitularYSuplenteALaVez_falla()
     {
-        QVERIFY(m_nucleo->crearDocente("P1", "Ana Pérez", "ana@test.com").ok);
+        QVERIFY(m_nucleo->crearDocente("10000001", "Ana Pérez", "ana@test.com").ok);
         auto materia = m_nucleo->crearMateria("Matemática", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
 
@@ -722,11 +722,11 @@ private slots:
         ids.append(asignacion);
 
         QString error;
-        QVERIFY(!m_nucleo->guardarFichaDocente("P1", {}, {}, ids, ids, &error));
+        QVERIFY(!m_nucleo->guardarFichaDocente("10000001", {}, {}, ids, ids, &error));
         QVERIFY(error.contains(QStringLiteral("titular y suplente")));
 
         // No se aplicó nada (tampoco la lista vacía de disponibilidad).
-        const auto despues = m_nucleo->obtenerDocente("P1");
+        const auto despues = m_nucleo->obtenerDocente("10000001");
         QVERIFY(despues.ok);
         QVERIFY(despues.valor.materias.isEmpty());
         QVERIFY(despues.valor.materiasSuplentes.isEmpty());

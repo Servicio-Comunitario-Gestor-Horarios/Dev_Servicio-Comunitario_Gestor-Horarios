@@ -12,6 +12,8 @@ namespace VersionEsquema
 {
     /// Versión de esquema que espera esta compilación de la aplicación (marca única).
     ///
+    /// v11: normaliza las cédulas docentes numéricas de 1–5 dígitos a 8 con ceros
+    /// a la izquierda y actualiza todas sus referencias. El DDL no cambia.
     /// v10: `PlanEstudio_Materia` identifica la carga por `(plan, materia, curso)`,
     /// lo que permite horas distintas de la misma materia en años distintos. Los
     /// planes globales antiguos se expanden a 1.º–5.º al migrar.
@@ -32,7 +34,7 @@ namespace VersionEsquema
     /// v3: catálogo de tipos de aula con clave normalizada, referencia de tipo
     /// obligatoria en aulas y materias, y eventos del turno con identidad y orden
     /// (se retira el registro de recesos).
-    constexpr int VERSION_ESQUEMA_ACTUAL = 10;
+    constexpr int VERSION_ESQUEMA_ACTUAL = 11;
 
     /// Versión mínima desde la que existe una migración conservadora.
     constexpr int VERSION_ESQUEMA_MIGRABLE = 8;
@@ -53,9 +55,10 @@ namespace VersionEsquema
 
     /// Migra una base desde `versionOrigen` al esquema actual.
     ///
-    /// Solo admite v8. Abre la transacción, ejecuta `Migracion::migrarV8aV9`,
-    /// comprueba `PRAGMA foreign_key_check` y fija `user_version` en la misma
-    /// transacción. Si algo falla, revierte y deja la base en su versión original.
+    /// Admite v8–v10 y aplica los pasos necesarios hasta v11. Abre la
+    /// transacción, ejecuta las migraciones, comprueba `PRAGMA foreign_key_check`
+    /// y fija `user_version` en la misma transacción. Si algo falla, revierte y
+    /// deja la base en su versión original.
     bool migrarEsquema(QSqlDatabase& db, int versionOrigen);
 
     /// Lee `PRAGMA user_version`. Devuelve -1 si no es legible.

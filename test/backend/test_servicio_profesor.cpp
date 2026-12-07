@@ -98,10 +98,10 @@ private slots:
 
     void crearProfesor_exitoso() {
         auto resultado = m_servicio->crearProfesor(
-            "P-001", "Dr. García", "garcia@uni.edu", "555-1234");
+            "10000001", "Dr. García", "garcia@uni.edu", "555-1234");
 
         QVERIFY(resultado.ok);
-        QCOMPARE(resultado.valor.id,       QString("P-001"));
+        QCOMPARE(resultado.valor.id,       QString("10000001"));
         QCOMPARE(resultado.valor.nombre,   QString("Dr. García"));
         QCOMPARE(resultado.valor.email,    QString("garcia@uni.edu"));
         QCOMPARE(resultado.valor.telefono, QString("555-1234"));
@@ -111,7 +111,7 @@ private slots:
 
     void crearProfesor_sinTelefono() {
         auto resultado = m_servicio->crearProfesor(
-            "P-002", "Dra. López", "lopez@uni.edu");
+            "10000002", "Dra. López", "lopez@uni.edu");
 
         QVERIFY(resultado.ok);
         QVERIFY(resultado.valor.telefono.isEmpty());
@@ -126,40 +126,75 @@ private slots:
 
     void crearProfesor_nombreVacio_falla() {
         auto resultado = m_servicio->crearProfesor(
-            "P-003", "   ", "x@uni.edu");
+            "10000003", "   ", "x@uni.edu");
         QVERIFY(!resultado.ok);
         QVERIFY(resultado.mensajeError.contains("nombre"));
     }
 
     void crearProfesor_emailVacio_falla() {
-        auto resultado = m_servicio->crearProfesor("P-004", "Dr. X", "");
+        auto resultado = m_servicio->crearProfesor("10000004", "Dr. X", "");
         QVERIFY(!resultado.ok);
         QVERIFY(resultado.mensajeError.contains("email"));
     }
 
     void crearProfesor_emailInvalido_falla() {
         auto resultado = m_servicio->crearProfesor(
-            "P-005", "Dr. X", "sin_arroba_punto");
+            "10000005", "Dr. X", "sin_arroba_punto");
         QVERIFY(!resultado.ok);
         QVERIFY(resultado.mensajeError.contains("formato"));
     }
 
+    void crearProfesor_cedulaCorta_falla() {
+        auto resultado = m_servicio->crearProfesor(
+            "12345", "Dr. Corto", "corto@uni.edu");
+        QVERIFY(!resultado.ok);
+        QVERIFY(resultado.mensajeError.contains("6 y 9"));
+    }
+
+    void crearProfesor_cedulaLarga_falla() {
+        auto resultado = m_servicio->crearProfesor(
+            "1234567890", "Dr. Largo", "largo@uni.edu");
+        QVERIFY(!resultado.ok);
+        QVERIFY(resultado.mensajeError.contains("6 y 9"));
+    }
+
+    void crearProfesor_cedulaNoNumerica_falla() {
+        auto resultado = m_servicio->crearProfesor(
+            "P001", "Dr. Letras", "letras@uni.edu");
+        QVERIFY(!resultado.ok);
+        QVERIFY(resultado.mensajeError.contains("6 y 9"));
+    }
+
+    void crearProfesor_cedulaTodoCeros_falla() {
+        auto resultado = m_servicio->crearProfesor(
+            "000000", "Dr. Ceros", "ceros@uni.edu");
+        QVERIFY(!resultado.ok);
+        QVERIFY(resultado.mensajeError.contains("todo ceros"));
+    }
+
+    void crearProfesor_cedulaSeisDigitos_ok() {
+        auto resultado = m_servicio->crearProfesor(
+            "123456", "Dr. Seis", "seis@uni.edu");
+        QVERIFY(resultado.ok);
+        QCOMPARE(resultado.valor.id, QString("123456"));
+    }
+
     void crearProfesor_idDuplicado_falla() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-100", "Dr. Uno", "uno@uni.edu").ok);
+            "10000100", "Dr. Uno", "uno@uni.edu").ok);
 
         auto r2 = m_servicio->crearProfesor(
-            "P-100", "Dr. Dos", "dos@uni.edu");
+            "10000100", "Dr. Dos", "dos@uni.edu");
         QVERIFY(!r2.ok);
         QCOMPARE(r2.codigoError, -2);
     }
 
     void crearProfesor_nombreDuplicado_falla() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-200", "Dr. Repetido", "a@uni.edu").ok);
+            "10000200", "Dr. Repetido", "a@uni.edu").ok);
 
         auto r2 = m_servicio->crearProfesor(
-            "P-201", "Dr. Repetido", "b@uni.edu");
+            "10000201", "Dr. Repetido", "b@uni.edu");
         QVERIFY(!r2.ok);
         QCOMPARE(r2.codigoError, -2);
         QVERIFY(r2.mensajeError.contains("nombre"));
@@ -167,10 +202,10 @@ private slots:
 
     void crearProfesor_emailDuplicado_falla() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-300", "Dr. A", "mismo@uni.edu").ok);
+            "10000300", "Dr. A", "mismo@uni.edu").ok);
 
         auto r2 = m_servicio->crearProfesor(
-            "P-301", "Dr. B", "mismo@uni.edu");
+            "10000301", "Dr. B", "mismo@uni.edu");
         QVERIFY(!r2.ok);
         QCOMPARE(r2.codigoError, -2);
         QVERIFY(r2.mensajeError.contains("email"));
@@ -180,9 +215,9 @@ private slots:
 
     void obtenerProfesor_exitoso() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-400", "Dr. Pérez", "perez@uni.edu", "555-0001").ok);
+            "10000400", "Dr. Pérez", "perez@uni.edu", "555-0001").ok);
 
-        auto obtenido = m_servicio->obtenerProfesor("P-400");
+        auto obtenido = m_servicio->obtenerProfesor("10000400");
         QVERIFY(obtenido.ok);
         QCOMPARE(obtenido.valor.nombre,   QString("Dr. Pérez"));
         QCOMPARE(obtenido.valor.email,    QString("perez@uni.edu"));
@@ -205,9 +240,9 @@ private slots:
     // ─── listarProfesores ───────────────────────────────────────────────────
 
     void listarProfesores_ordenadoPorNombre() {
-        QVERIFY(m_servicio->crearProfesor("P-A", "Zapata",  "z@uni.edu").ok);
-        QVERIFY(m_servicio->crearProfesor("P-B", "Álvarez", "a@uni.edu").ok);
-        QVERIFY(m_servicio->crearProfesor("P-C", "Martínez","m@uni.edu").ok);
+        QVERIFY(m_servicio->crearProfesor("10000001", "Zapata",  "z@uni.edu").ok);
+        QVERIFY(m_servicio->crearProfesor("10000002", "Álvarez", "a@uni.edu").ok);
+        QVERIFY(m_servicio->crearProfesor("10000003", "Martínez","m@uni.edu").ok);
 
         auto lista = m_servicio->listarProfesores().valor;
         QCOMPARE(lista.size(), 3);
@@ -222,12 +257,12 @@ private slots:
     }
 
     void listarProfesores_ordenConAcentosYMayusculas() {
-        QVERIFY(m_servicio->crearProfesor("P-1", "Zapata", "z@uni.edu").ok);
-        QVERIFY(m_servicio->crearProfesor("P-2", QString::fromUtf8("Álvarez"), "a@uni.edu").ok);
-        QVERIFY(m_servicio->crearProfesor("P-3", QString::fromUtf8("Martínez"), "m@uni.edu").ok);
-        QVERIFY(m_servicio->crearProfesor("P-4", QString::fromUtf8("Muñoz"), "n@uni.edu").ok);
-        QVERIFY(m_servicio->crearProfesor("P-5", "Muro", "r@uni.edu").ok);
-        QVERIFY(m_servicio->crearProfesor("P-6", "ana", "x@uni.edu").ok);
+        QVERIFY(m_servicio->crearProfesor("10000001", "Zapata", "z@uni.edu").ok);
+        QVERIFY(m_servicio->crearProfesor("10000002", QString::fromUtf8("Álvarez"), "a@uni.edu").ok);
+        QVERIFY(m_servicio->crearProfesor("10000003", QString::fromUtf8("Martínez"), "m@uni.edu").ok);
+        QVERIFY(m_servicio->crearProfesor("10000004", QString::fromUtf8("Muñoz"), "n@uni.edu").ok);
+        QVERIFY(m_servicio->crearProfesor("10000005", "Muro", "r@uni.edu").ok);
+        QVERIFY(m_servicio->crearProfesor("10000006", "ana", "x@uni.edu").ok);
 
         const auto lista = m_servicio->listarProfesores();
         QVERIFY(lista.ok);
@@ -245,10 +280,10 @@ private slots:
 
     void actualizarProfesor_exitoso() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-500", "Nombre Viejo", "viejo@uni.edu", "111").ok);
+            "10000500", "Nombre Viejo", "viejo@uni.edu", "111").ok);
 
         auto actualizado = m_servicio->actualizarProfesor(
-            "P-500", "Nombre Nuevo", "nuevo@uni.edu", "222");
+            "10000500", "Nombre Nuevo", "nuevo@uni.edu", "222");
 
         QVERIFY(actualizado.ok);
         QCOMPARE(actualizado.valor.nombre,   QString("Nombre Nuevo"));
@@ -258,27 +293,27 @@ private slots:
 
     void actualizarProfesor_inexistente_falla() {
         auto resultado = m_servicio->actualizarProfesor(
-            "P-999", "X", "x@uni.edu", "000");
+            "10000999", "X", "x@uni.edu", "000");
         QVERIFY(!resultado.ok);
         QCOMPARE(resultado.codigoError, -3);
     }
 
     void actualizarProfesor_nombreDuplicado_falla() {
-        QVERIFY(m_servicio->crearProfesor("P-600", "Dr. Uno", "u@uni.edu").ok);
-        QVERIFY(m_servicio->crearProfesor("P-601", "Dr. Dos", "d@uni.edu").ok);
+        QVERIFY(m_servicio->crearProfesor("10000600", "Dr. Uno", "u@uni.edu").ok);
+        QVERIFY(m_servicio->crearProfesor("10000601", "Dr. Dos", "d@uni.edu").ok);
 
         auto resultado = m_servicio->actualizarProfesor(
-            "P-601", "Dr. Uno", "d@uni.edu", "");
+            "10000601", "Dr. Uno", "d@uni.edu", "");
         QVERIFY(!resultado.ok);
         QCOMPARE(resultado.codigoError, -2);
     }
 
     void actualizarProfesor_emailDuplicado_falla() {
-        QVERIFY(m_servicio->crearProfesor("P-700", "Dr. A", "a@uni.edu").ok);
-        QVERIFY(m_servicio->crearProfesor("P-701", "Dr. B", "b@uni.edu").ok);
+        QVERIFY(m_servicio->crearProfesor("10000700", "Dr. A", "a@uni.edu").ok);
+        QVERIFY(m_servicio->crearProfesor("10000701", "Dr. B", "b@uni.edu").ok);
 
         auto resultado = m_servicio->actualizarProfesor(
-            "P-701", "Dr. B", "a@uni.edu", "");
+            "10000701", "Dr. B", "a@uni.edu", "");
         QVERIFY(!resultado.ok);
         QCOMPARE(resultado.codigoError, -2);
     }
@@ -287,16 +322,16 @@ private slots:
 
     void eliminarProfesor_exitoso() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-800", "Dr. Borrar", "b@uni.edu").ok);
+            "10000800", "Dr. Borrar", "b@uni.edu").ok);
 
-        QVERIFY(m_servicio->eliminarProfesor("P-800"));
+        QVERIFY(m_servicio->eliminarProfesor("10000800"));
 
-        auto obtenido = m_servicio->obtenerProfesor("P-800");
+        auto obtenido = m_servicio->obtenerProfesor("10000800");
         QVERIFY(!obtenido.ok);
     }
 
     void eliminarProfesor_inexistente_falla() {
-        QVERIFY(!m_servicio->eliminarProfesor("P-999"));
+        QVERIFY(!m_servicio->eliminarProfesor("10000999"));
     }
 
     void eliminarProfesor_idVacio_falla() {
@@ -306,42 +341,42 @@ private slots:
 
     void eliminarProfesor_borraRelaciones() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-900", "Dr. Cascada", "c@uni.edu").ok);
+            "10000900", "Dr. Cascada", "c@uni.edu").ok);
         QVERIFY(m_servicio->agregarDisponibilidad(
-            "P-900", franja(1, 8, 0, 10, 0)).ok);
+            "10000900", franja(1, 8, 0, 10, 0)).ok);
 
         ServicioPreferencias preferencias(m_dbManager->database());
-        QVERIFY(preferencias.agregar("P-900", franja(2, 14, 0, 16, 0),
+        QVERIFY(preferencias.agregar("10000900", franja(2, 14, 0, 16, 0),
                                      SentidoPreferencia::Evitada).ok);
 
         auto materia = m_servicioMaterias->crearMateria("Materia Cascada", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
         QVERIFY(crearPlanConMateria("31059", materia.valor.id));
-        QVERIFY(m_servicio->asignarMateria("P-900", materia.valor.id, "31059"));
-        QVERIFY(m_servicio->asignarMateriaSuplente("P-900", materia.valor.id, "31059"));
+        QVERIFY(m_servicio->asignarMateria("10000900", materia.valor.id, "31059"));
+        QVERIFY(m_servicio->asignarMateriaSuplente("10000900", materia.valor.id, "31059"));
 
-        QVERIFY(m_servicio->eliminarProfesor("P-900"));
+        QVERIFY(m_servicio->eliminarProfesor("10000900"));
 
         // Verificar directamente en la BD que no queden huérfanos
         QSqlQuery q(m_dbManager->database());
 
         q.prepare("SELECT COUNT(*) FROM Disponibilidad_Profesor WHERE id_Profesor = :id");
-        q.bindValue(":id", "P-900");
+        q.bindValue(":id", "10000900");
         QVERIFY(q.exec() && q.next());
         QCOMPARE(q.value(0).toInt(), 0);
 
         q.prepare("SELECT COUNT(*) FROM Profesor_Materia WHERE id_Profesor = :id");
-        q.bindValue(":id", "P-900");
+        q.bindValue(":id", "10000900");
         QVERIFY(q.exec() && q.next());
         QCOMPARE(q.value(0).toInt(), 0);
 
         q.prepare("SELECT COUNT(*) FROM Profesor_Materia_Suplente WHERE id_Profesor = :id");
-        q.bindValue(":id", "P-900");
+        q.bindValue(":id", "10000900");
         QVERIFY(q.exec() && q.next());
         QCOMPARE(q.value(0).toInt(), 0);
 
         q.prepare("SELECT COUNT(*) FROM Preferencia_Profesor WHERE id_Profesor = :id");
-        q.bindValue(":id", "P-900");
+        q.bindValue(":id", "10000900");
         QVERIFY(q.exec() && q.next());
         QCOMPARE(q.value(0).toInt(), 0);
     }
@@ -350,12 +385,12 @@ private slots:
 
     void eliminarProfesor_falloALaMitad_noBorraNada() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-950", "Dr. Rollback", "rollback@uni.edu").ok);
+            "10000950", "Dr. Rollback", "rollback@uni.edu").ok);
         QVERIFY(m_servicio->agregarDisponibilidad(
-            "P-950", franja(1, 8, 0, 10, 0)).ok);
+            "10000950", franja(1, 8, 0, 10, 0)).ok);
 
         ServicioPreferencias preferencias(m_dbManager->database());
-        QVERIFY(preferencias.agregar("P-950", franja(2, 14, 0, 16, 0),
+        QVERIFY(preferencias.agregar("10000950", franja(2, 14, 0, 16, 0),
                                      SentidoPreferencia::Evitada).ok);
 
         // El trigger aborta al borrar el docente, después de borrar sus hijas.
@@ -366,15 +401,15 @@ private slots:
                      qPrintable(trigger.lastError().text()));
         }
 
-        QVERIFY(!m_servicio->eliminarProfesor("P-950"));
+        QVERIFY(!m_servicio->eliminarProfesor("10000950"));
 
         // Rollback: docente, disponibilidad y preferencia siguen intactos.
         QSqlQuery q(m_dbManager->database());
-        for (const char* sql : {"SELECT COUNT(*) FROM Profesores WHERE id = 'P-950'",
+        for (const char* sql : {"SELECT COUNT(*) FROM Profesores WHERE id = '10000950'",
                                 "SELECT COUNT(*) FROM Disponibilidad_Profesor "
-                                "WHERE id_Profesor = 'P-950'",
+                                "WHERE id_Profesor = '10000950'",
                                 "SELECT COUNT(*) FROM Preferencia_Profesor "
-                                "WHERE id_Profesor = 'P-950'"}) {
+                                "WHERE id_Profesor = '10000950'"}) {
             QVERIFY2(q.exec(QString::fromLatin1(sql)), qPrintable(q.lastError().text()));
             QVERIFY(q.next());
             QCOMPARE(q.value(0).toInt(), 1);
@@ -383,17 +418,17 @@ private slots:
         // Retirado el trigger, la baja vuelve a funcionar.
         QSqlQuery drop(m_dbManager->database());
         QVERIFY(drop.exec("DROP TRIGGER fallo_baja"));
-        QVERIFY(m_servicio->eliminarProfesor("P-950"));
+        QVERIFY(m_servicio->eliminarProfesor("10000950"));
     }
 
     // ─── agregarDisponibilidad ──────────────────────────────────────────────
 
     void agregarDisponibilidad_exitoso() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-1000", "Dr. Disp", "d@uni.edu").ok);
+            "10001000", "Dr. Disp", "d@uni.edu").ok);
 
         auto resultado = m_servicio->agregarDisponibilidad(
-            "P-1000", franja(1, 8, 0, 10, 30));
+            "10001000", franja(1, 8, 0, 10, 30));
 
         QVERIFY(resultado.ok);
         QVERIFY(resultado.valor.id > 0);
@@ -416,49 +451,49 @@ private slots:
     }
 
     void agregarDisponibilidad_diaInvalido_falla() {
-        QVERIFY(m_servicio->crearProfesor("P-1100", "Dr. X", "x@uni.edu").ok);
+        QVERIFY(m_servicio->crearProfesor("10001100", "Dr. X", "x@uni.edu").ok);
 
         auto r1 = m_servicio->agregarDisponibilidad(
-            "P-1100", franja(-1, 8, 0, 10, 0));
+            "10001100", franja(-1, 8, 0, 10, 0));
         QVERIFY(!r1.ok);
         QVERIFY(r1.mensajeError.contains("día"));
 
         auto r2 = m_servicio->agregarDisponibilidad(
-            "P-1100", franja(7, 8, 0, 10, 0));
+            "10001100", franja(7, 8, 0, 10, 0));
         QVERIFY(!r2.ok);
         QVERIFY(r2.mensajeError.contains("día"));
     }
 
     void agregarDisponibilidad_inicioMayorQueFin_falla() {
-        QVERIFY(m_servicio->crearProfesor("P-1200", "Dr. X", "x@uni.edu").ok);
+        QVERIFY(m_servicio->crearProfesor("10001200", "Dr. X", "x@uni.edu").ok);
 
         auto resultado = m_servicio->agregarDisponibilidad(
-            "P-1200", franja(1, 12, 0, 8, 0));
+            "10001200", franja(1, 12, 0, 8, 0));
         QVERIFY(!resultado.ok);
         QVERIFY(resultado.mensajeError.contains("anterior"));
     }
 
     void agregarDisponibilidad_inicioIgualAFin_falla() {
-        QVERIFY(m_servicio->crearProfesor("P-1300", "Dr. X", "x@uni.edu").ok);
+        QVERIFY(m_servicio->crearProfesor("10001300", "Dr. X", "x@uni.edu").ok);
 
         auto resultado = m_servicio->agregarDisponibilidad(
-            "P-1300", franja(1, 10, 0, 10, 0));
+            "10001300", franja(1, 10, 0, 10, 0));
         QVERIFY(!resultado.ok);
         QVERIFY(resultado.mensajeError.contains("anterior"));
     }
 
     void agregarDisponibilidad_multiplesFranjas() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-1400", "Dr. Multi", "m@uni.edu").ok);
+            "10001400", "Dr. Multi", "m@uni.edu").ok);
 
         QVERIFY(m_servicio->agregarDisponibilidad(
-            "P-1400", franja(1, 8, 0, 10, 0)).ok);
+            "10001400", franja(1, 8, 0, 10, 0)).ok);
         QVERIFY(m_servicio->agregarDisponibilidad(
-            "P-1400", franja(1, 14, 0, 16, 0)).ok);
+            "10001400", franja(1, 14, 0, 16, 0)).ok);
         QVERIFY(m_servicio->agregarDisponibilidad(
-            "P-1400", franja(3, 9, 0, 11, 0)).ok);
+            "10001400", franja(3, 9, 0, 11, 0)).ok);
 
-        auto obtenido = m_servicio->obtenerProfesor("P-1400");
+        auto obtenido = m_servicio->obtenerProfesor("10001400");
         QVERIFY(obtenido.ok);
         QCOMPARE(obtenido.valor.disponibilidad.size(), 3);
         // Ordenado por día, hora_inicio
@@ -471,17 +506,17 @@ private slots:
     // ─── Preferencias del docente (RF-3) ───────────────────────────────────
 
     void obtenerProfesor_incluyePreferenciasSeparadasYOrdenadas() {
-        QVERIFY(m_servicio->crearProfesor("P-1800", "Dra. Pref", "pref@uni.edu").ok);
-        QVERIFY(m_servicio->agregarDisponibilidad("P-1800", franja(1, 8, 0, 10, 0)).ok);
+        QVERIFY(m_servicio->crearProfesor("10001800", "Dra. Pref", "pref@uni.edu").ok);
+        QVERIFY(m_servicio->agregarDisponibilidad("10001800", franja(1, 8, 0, 10, 0)).ok);
 
         ServicioPreferencias preferencias(m_dbManager->database());
-        QVERIFY(preferencias.agregar("P-1800", franja(2, 14, 0, 16, 0),
+        QVERIFY(preferencias.agregar("10001800", franja(2, 14, 0, 16, 0),
                                      SentidoPreferencia::Evitada).ok);
         // Coincide con la disponibilidad: son listas distintas (poder frente a querer).
-        QVERIFY(preferencias.agregar("P-1800", franja(1, 8, 0, 10, 0),
+        QVERIFY(preferencias.agregar("10001800", franja(1, 8, 0, 10, 0),
                                      SentidoPreferencia::Preferida).ok);
 
-        auto r = m_servicio->obtenerProfesor("P-1800");
+        auto r = m_servicio->obtenerProfesor("10001800");
         QVERIFY2(r.ok, qPrintable(r.mensajeError));
         QCOMPARE(r.valor.disponibilidad.size(), 1);
         QCOMPARE(r.valor.preferencias.size(), 2);
@@ -496,36 +531,36 @@ private slots:
     }
 
     void listarProfesores_cargaPreferenciasDeCadaDocente() {
-        QVERIFY(m_servicio->crearProfesor("P-1900", "Con Pref", "con@uni.edu").ok);
-        QVERIFY(m_servicio->crearProfesor("P-1901", "Sin Pref", "sin@uni.edu").ok);
+        QVERIFY(m_servicio->crearProfesor("10001900", "Con Pref", "con@uni.edu").ok);
+        QVERIFY(m_servicio->crearProfesor("10001901", "Sin Pref", "sin@uni.edu").ok);
 
         ServicioPreferencias preferencias(m_dbManager->database());
-        QVERIFY(preferencias.agregar("P-1900", franja(3, 9, 0, 11, 0),
+        QVERIFY(preferencias.agregar("10001900", franja(3, 9, 0, 11, 0),
                                      SentidoPreferencia::Preferida).ok);
 
         const auto r = m_servicio->listarProfesores();
         QVERIFY2(r.ok, qPrintable(r.mensajeError));
         for (const ProfesorDTO& dto : r.valor) {
-            if (dto.id == QStringLiteral("P-1900"))
+            if (dto.id == QStringLiteral("10001900"))
                 QCOMPARE(dto.preferencias.size(), 1);
-            if (dto.id == QStringLiteral("P-1901"))
+            if (dto.id == QStringLiteral("10001901"))
                 QVERIFY(dto.preferencias.isEmpty());
         }
     }
 
     void toProfesor_noCopiaLasPreferencias() {
-        QVERIFY(m_servicio->crearProfesor("P-2000", "Dra. Solver", "solver@uni.edu").ok);
-        QVERIFY(m_servicio->agregarDisponibilidad("P-2000", franja(1, 8, 0, 10, 0)).ok);
+        QVERIFY(m_servicio->crearProfesor("10002000", "Dra. Solver", "solver@uni.edu").ok);
+        QVERIFY(m_servicio->agregarDisponibilidad("10002000", franja(1, 8, 0, 10, 0)).ok);
 
-        auto sinPreferencias = m_servicio->obtenerProfesor("P-2000");
+        auto sinPreferencias = m_servicio->obtenerProfesor("10002000");
         QVERIFY(sinPreferencias.ok);
         const Profesor antes = sinPreferencias.valor.toProfesor();
 
         ServicioPreferencias preferencias(m_dbManager->database());
-        QVERIFY(preferencias.agregar("P-2000", franja(2, 14, 0, 16, 0),
+        QVERIFY(preferencias.agregar("10002000", franja(2, 14, 0, 16, 0),
                                      SentidoPreferencia::Evitada).ok);
 
-        auto conPreferencias = m_servicio->obtenerProfesor("P-2000");
+        auto conPreferencias = m_servicio->obtenerProfesor("10002000");
         QVERIFY(conPreferencias.ok);
         QCOMPARE(conPreferencias.valor.preferencias.size(), 1);
 
@@ -540,15 +575,15 @@ private slots:
 
     void eliminarDisponibilidad_exitoso() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-1500", "Dr. X", "x@uni.edu").ok);
+            "10001500", "Dr. X", "x@uni.edu").ok);
 
         auto creada = m_servicio->agregarDisponibilidad(
-            "P-1500", franja(1, 8, 0, 10, 0));
+            "10001500", franja(1, 8, 0, 10, 0));
         QVERIFY(creada.ok);
 
         QVERIFY(m_servicio->eliminarDisponibilidad(creada.valor.id));
 
-        auto obtenido = m_servicio->obtenerProfesor("P-1500");
+        auto obtenido = m_servicio->obtenerProfesor("10001500");
         QVERIFY(obtenido.ok);
         QVERIFY(obtenido.valor.disponibilidad.isEmpty());
     }
@@ -564,15 +599,15 @@ private slots:
 
     void limpiarDisponibilidad_exitoso() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-1600", "Dr. X", "x@uni.edu").ok);
+            "10001600", "Dr. X", "x@uni.edu").ok);
         QVERIFY(m_servicio->agregarDisponibilidad(
-            "P-1600", franja(1, 8, 0, 10, 0)).ok);
+            "10001600", franja(1, 8, 0, 10, 0)).ok);
         QVERIFY(m_servicio->agregarDisponibilidad(
-            "P-1600", franja(2, 8, 0, 10, 0)).ok);
+            "10001600", franja(2, 8, 0, 10, 0)).ok);
 
-        QVERIFY(m_servicio->limpiarDisponibilidad("P-1600"));
+        QVERIFY(m_servicio->limpiarDisponibilidad("10001600"));
 
-        auto obtenido = m_servicio->obtenerProfesor("P-1600");
+        auto obtenido = m_servicio->obtenerProfesor("10001600");
         QVERIFY(obtenido.ok);
         QVERIFY(obtenido.valor.disponibilidad.isEmpty());
     }
@@ -585,15 +620,15 @@ private slots:
 
     void asignarMateria_exitoso() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-1700", "Dr. X", "x@uni.edu").ok);
+            "10001700", "Dr. X", "x@uni.edu").ok);
 
         auto materia = m_servicioMaterias->crearMateria("Álgebra", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
         QVERIFY(crearPlanConMateria("31059", materia.valor.id));
 
-        QVERIFY(m_servicio->asignarMateria("P-1700", materia.valor.id, "31059"));
+        QVERIFY(m_servicio->asignarMateria("10001700", materia.valor.id, "31059"));
 
-        auto obtenido = m_servicio->obtenerProfesor("P-1700");
+        auto obtenido = m_servicio->obtenerProfesor("10001700");
         QVERIFY(obtenido.ok);
         QCOMPARE(obtenido.valor.materias.size(), 1);
         QCOMPARE(obtenido.valor.materias[0].id, materia.valor.id);
@@ -603,32 +638,32 @@ private slots:
 
     void asignarMateria_idempotente() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-1800", "Dr. X", "x@uni.edu").ok);
+            "10001800", "Dr. X", "x@uni.edu").ok);
 
         auto materia = m_servicioMaterias->crearMateria("Física", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
         QVERIFY(crearPlanConMateria("31059", materia.valor.id));
 
-        QVERIFY(m_servicio->asignarMateria("P-1800", materia.valor.id, "31059"));
-        QVERIFY(m_servicio->asignarMateria("P-1800", materia.valor.id, "31059"));
+        QVERIFY(m_servicio->asignarMateria("10001800", materia.valor.id, "31059"));
+        QVERIFY(m_servicio->asignarMateria("10001800", materia.valor.id, "31059"));
 
-        auto obtenido = m_servicio->obtenerProfesor("P-1800");
+        auto obtenido = m_servicio->obtenerProfesor("10001800");
         QVERIFY(obtenido.ok);
         QCOMPARE(obtenido.valor.materias.size(), 1); // No duplicado
     }
 
     void asignarMateria_conPlan_seCarga() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-1850", "Dr. Plan", "plan@uni.edu").ok);
+            "10001850", "Dr. Plan", "plan@uni.edu").ok);
         auto materia = m_servicioMaterias->crearMateria("Matemática", QString(),
                                                         m_idTipoAula);
         QVERIFY(materia.ok);
         QVERIFY(crearPlanConMateria("31059", materia.valor.id));
 
-        QVERIFY(m_servicio->asignarMateria("P-1850", materia.valor.id,
+        QVERIFY(m_servicio->asignarMateria("10001850", materia.valor.id,
                                            QStringLiteral("31059")));
 
-        const auto obtenido = m_servicio->obtenerProfesor("P-1850");
+        const auto obtenido = m_servicio->obtenerProfesor("10001850");
         QVERIFY(obtenido.ok);
         QCOMPARE(obtenido.valor.materias.size(), 1);
         QCOMPARE(obtenido.valor.materias.first().plan, QStringLiteral("31059"));
@@ -636,32 +671,32 @@ private slots:
 
     void asignarMateria_sinPlan_falla() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-1851", "Dr. Sin Plan", "sin-plan@uni.edu").ok);
+            "10001851", "Dr. Sin Plan", "sin-plan@uni.edu").ok);
         auto materia = m_servicioMaterias->crearMateria("Matemática sin plan", QString(),
                                                         m_idTipoAula);
         QVERIFY(materia.ok);
         QVERIFY(crearPlanConMateria("31059", materia.valor.id));
 
-        QVERIFY(!m_servicio->asignarMateria("P-1851", materia.valor.id, QString()));
-        QVERIFY(m_servicio->obtenerProfesor("P-1851").valor.materias.isEmpty());
+        QVERIFY(!m_servicio->asignarMateria("10001851", materia.valor.id, QString()));
+        QVERIFY(m_servicio->obtenerProfesor("10001851").valor.materias.isEmpty());
     }
 
     void asignarMateria_materiaFueraDelPlan_falla() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-1852", "Dr. Fuera", "fuera@uni.edu").ok);
+            "10001852", "Dr. Fuera", "fuera@uni.edu").ok);
         auto enPlan = m_servicioMaterias->crearMateria("En plan", QString(), m_idTipoAula);
         auto fuera = m_servicioMaterias->crearMateria("Fuera de plan", QString(),
                                                       m_idTipoAula);
         QVERIFY(enPlan.ok && fuera.ok);
         QVERIFY(crearPlanConMateria("31059", enPlan.valor.id));
 
-        QVERIFY(!m_servicio->asignarMateria("P-1852", fuera.valor.id, "31059"));
-        QVERIFY(m_servicio->obtenerProfesor("P-1852").valor.materias.isEmpty());
+        QVERIFY(!m_servicio->asignarMateria("10001852", fuera.valor.id, "31059"));
+        QVERIFY(m_servicio->obtenerProfesor("10001852").valor.materias.isEmpty());
     }
 
     void reemplazarMaterias_conservaFilasHeredadasSinPlan() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-1872", "Dr. Heredado", "heredado@uni.edu").ok);
+            "10001872", "Dr. Heredado", "heredado@uni.edu").ok);
         auto materia = m_servicioMaterias->crearMateria("Heredada", QString(),
                                                         m_idTipoAula);
         QVERIFY(materia.ok);
@@ -672,7 +707,7 @@ private slots:
         heredada.prepare(QStringLiteral(
             "INSERT INTO Profesor_Materia "
             "(id_Profesor, id_Materia, codigo_PlanEstudio) "
-            "VALUES ('P-1872', :idMateria, '')"));
+            "VALUES ('10001872', :idMateria, '')"));
         heredada.bindValue(QStringLiteral(":idMateria"), materia.valor.id);
         QVERIFY2(heredada.exec(), qPrintable(heredada.lastError().text()));
 
@@ -683,10 +718,10 @@ private slots:
         conPlan.plan = QStringLiteral("31059");
 
         QString error;
-        QVERIFY2(m_servicio->reemplazarMaterias("P-1872", {sinPlan, conPlan}, error),
+        QVERIFY2(m_servicio->reemplazarMaterias("10001872", {sinPlan, conPlan}, error),
                  qPrintable(error));
 
-        const auto obtenido = m_servicio->obtenerProfesor("P-1872");
+        const auto obtenido = m_servicio->obtenerProfesor("10001872");
         QCOMPARE(obtenido.valor.materias.size(), 2);
         QSet<QString> planes;
         for (const MateriaAsignadaDTO& m : obtenido.valor.materias)
@@ -697,19 +732,19 @@ private slots:
 
     void asignarMateria_planInexistente_falla() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-1860", "Dr. Plan", "plan2@uni.edu").ok);
+            "10001860", "Dr. Plan", "plan2@uni.edu").ok);
         auto materia = m_servicioMaterias->crearMateria("Matemática 2", QString(),
                                                         m_idTipoAula);
         QVERIFY(materia.ok);
 
-        QVERIFY(!m_servicio->asignarMateria("P-1860", materia.valor.id,
+        QVERIFY(!m_servicio->asignarMateria("10001860", materia.valor.id,
                                             QStringLiteral("99999")));
-        QVERIFY(m_servicio->obtenerProfesor("P-1860").valor.materias.isEmpty());
+        QVERIFY(m_servicio->obtenerProfesor("10001860").valor.materias.isEmpty());
     }
 
     void reemplazarMaterias_mismaMateriaEnDosPlanes_permite() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-1870", "Dr. Plan", "plan3@uni.edu").ok);
+            "10001870", "Dr. Plan", "plan3@uni.edu").ok);
         auto materia = m_servicioMaterias->crearMateria("Física 2", QString(),
                                                         m_idTipoAula);
         QVERIFY(materia.ok);
@@ -724,15 +759,15 @@ private slots:
         segunda.plan = QStringLiteral("31060");
 
         QString error;
-        QVERIFY2(m_servicio->reemplazarMaterias("P-1870", {primera, segunda}, error),
+        QVERIFY2(m_servicio->reemplazarMaterias("10001870", {primera, segunda}, error),
                  qPrintable(error));
-        const auto obtenido = m_servicio->obtenerProfesor("P-1870");
+        const auto obtenido = m_servicio->obtenerProfesor("10001870");
         QCOMPARE(obtenido.valor.materias.size(), 2);
     }
 
     void reemplazarMaterias_sinPlan_falla() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-1871", "Dr. Reemplazo", "reemplazo@uni.edu").ok);
+            "10001871", "Dr. Reemplazo", "reemplazo@uni.edu").ok);
         auto materia = m_servicioMaterias->crearMateria("Sin plan reemplazo", QString(),
                                                         m_idTipoAula);
         QVERIFY(materia.ok);
@@ -742,28 +777,28 @@ private slots:
         sinPlan.id = materia.valor.id;
 
         QString error;
-        QVERIFY(!m_servicio->reemplazarMaterias("P-1871", {sinPlan}, error));
+        QVERIFY(!m_servicio->reemplazarMaterias("10001871", {sinPlan}, error));
         QVERIFY(!error.isEmpty());
-        QVERIFY(m_servicio->obtenerProfesor("P-1871").valor.materias.isEmpty());
+        QVERIFY(m_servicio->obtenerProfesor("10001871").valor.materias.isEmpty());
     }
 
     void quitarMateria_conPlan_borraSoloEsePlan() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-1880", "Dr. Plan", "plan4@uni.edu").ok);
+            "10001880", "Dr. Plan", "plan4@uni.edu").ok);
         auto materia = m_servicioMaterias->crearMateria("Química 2", QString(),
                                                         m_idTipoAula);
         QVERIFY(materia.ok);
         QVERIFY(crearPlanConMateria("31059", materia.valor.id));
         QVERIFY(crearPlanConMateria("31060", materia.valor.id));
 
-        QVERIFY(m_servicio->asignarMateria("P-1880", materia.valor.id,
+        QVERIFY(m_servicio->asignarMateria("10001880", materia.valor.id,
                                            QStringLiteral("31059")));
-        QVERIFY(m_servicio->asignarMateria("P-1880", materia.valor.id,
+        QVERIFY(m_servicio->asignarMateria("10001880", materia.valor.id,
                                            QStringLiteral("31060")));
-        QVERIFY(m_servicio->quitarMateria("P-1880", materia.valor.id,
+        QVERIFY(m_servicio->quitarMateria("10001880", materia.valor.id,
                                           QStringLiteral("31059")));
 
-        const auto obtenido = m_servicio->obtenerProfesor("P-1880");
+        const auto obtenido = m_servicio->obtenerProfesor("10001880");
         QCOMPARE(obtenido.valor.materias.size(), 1);
         QCOMPARE(obtenido.valor.materias.first().plan, QStringLiteral("31060"));
     }
@@ -773,22 +808,22 @@ private slots:
         QVERIFY(materia.ok);
 
         QVERIFY(!m_servicio->asignarMateria("", materia.valor.id, "31059"));
-        QVERIFY(!m_servicio->asignarMateria("P-1900", 0, "31059"));
-        QVERIFY(!m_servicio->asignarMateria("P-1900", -1, "31059"));
-        QVERIFY(!m_servicio->asignarMateria("P-1900", materia.valor.id, ""));
+        QVERIFY(!m_servicio->asignarMateria("10001900", 0, "31059"));
+        QVERIFY(!m_servicio->asignarMateria("10001900", -1, "31059"));
+        QVERIFY(!m_servicio->asignarMateria("10001900", materia.valor.id, ""));
     }
 
     void asignarMateriaPorNombre_exitoso() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-2000", "Dr. X", "x@uni.edu").ok);
+            "10002000", "Dr. X", "x@uni.edu").ok);
 
         auto materia = m_servicioMaterias->crearMateria("Cálculo", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
         QVERIFY(crearPlanConMateria("31059", materia.valor.id));
 
-        QVERIFY(m_servicio->asignarMateriaPorNombre("P-2000", "Cálculo", "31059"));
+        QVERIFY(m_servicio->asignarMateriaPorNombre("10002000", "Cálculo", "31059"));
 
-        auto obtenido = m_servicio->obtenerProfesor("P-2000");
+        auto obtenido = m_servicio->obtenerProfesor("10002000");
         QVERIFY(obtenido.ok);
         QCOMPARE(obtenido.valor.materias.size(), 1);
         QCOMPARE(obtenido.valor.materias[0].nombre, QString("Cálculo"));
@@ -797,34 +832,34 @@ private slots:
 
     void asignarMateriaPorNombre_inexistente_falla() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-2100", "Dr. X", "x@uni.edu").ok);
+            "10002100", "Dr. X", "x@uni.edu").ok);
         QVERIFY(crearPlan(m_dbManager->database(), QStringLiteral("31059")));
 
-        QVERIFY(!m_servicio->asignarMateriaPorNombre("P-2100", "NoExiste", "31059"));
+        QVERIFY(!m_servicio->asignarMateriaPorNombre("10002100", "NoExiste", "31059"));
     }
 
     void asignarMateriaPorNombre_parametrosInvalidos_falla() {
         QVERIFY(!m_servicio->asignarMateriaPorNombre("", "X", "31059"));
-        QVERIFY(!m_servicio->asignarMateriaPorNombre("P-X", "", "31059"));
-        QVERIFY(!m_servicio->asignarMateriaPorNombre("P-X", "   ", "31059"));
+        QVERIFY(!m_servicio->asignarMateriaPorNombre("10000000", "", "31059"));
+        QVERIFY(!m_servicio->asignarMateriaPorNombre("10000000", "   ", "31059"));
     }
 
     void asignarMateriaPorNombre_sinPlan_falla() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-2101", "Dr. X", "x2@uni.edu").ok);
+            "10002101", "Dr. X", "x2@uni.edu").ok);
         auto materia = m_servicioMaterias->crearMateria("Sin plan nombre", QString(),
                                                         m_idTipoAula);
         QVERIFY(materia.ok);
         QVERIFY(crearPlanConMateria("31059", materia.valor.id));
 
-        QVERIFY(!m_servicio->asignarMateriaPorNombre("P-2101", "Sin plan nombre",
+        QVERIFY(!m_servicio->asignarMateriaPorNombre("10002101", "Sin plan nombre",
                                                     QString()));
-        QVERIFY(m_servicio->obtenerProfesor("P-2101").valor.materias.isEmpty());
+        QVERIFY(m_servicio->obtenerProfesor("10002101").valor.materias.isEmpty());
     }
 
     void quitarMateria_exitoso() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-2200", "Dr. X", "x@uni.edu").ok);
+            "10002200", "Dr. X", "x@uni.edu").ok);
 
         auto m1 = m_servicioMaterias->crearMateria("Mat A", QString(), m_idTipoAula);
         auto m2 = m_servicioMaterias->crearMateria("Mat B", QString(), m_idTipoAula);
@@ -832,12 +867,12 @@ private slots:
         QVERIFY(crearPlanConMateria("31059", m1.valor.id));
         QVERIFY(vincularMateriaAPlan(m_dbManager->database(), "31059", m2.valor.id));
 
-        QVERIFY(m_servicio->asignarMateria("P-2200", m1.valor.id, "31059"));
-        QVERIFY(m_servicio->asignarMateria("P-2200", m2.valor.id, "31059"));
+        QVERIFY(m_servicio->asignarMateria("10002200", m1.valor.id, "31059"));
+        QVERIFY(m_servicio->asignarMateria("10002200", m2.valor.id, "31059"));
 
-        QVERIFY(m_servicio->quitarMateria("P-2200", m1.valor.id, "31059"));
+        QVERIFY(m_servicio->quitarMateria("10002200", m1.valor.id, "31059"));
 
-        auto obtenido = m_servicio->obtenerProfesor("P-2200");
+        auto obtenido = m_servicio->obtenerProfesor("10002200");
         QVERIFY(obtenido.ok);
         QCOMPARE(obtenido.valor.materias.size(), 1);
         QCOMPARE(obtenido.valor.materias[0].id, m2.valor.id);
@@ -845,23 +880,23 @@ private slots:
 
     void quitarMateria_noAsignada_falla() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-2300", "Dr. X", "x@uni.edu").ok);
+            "10002300", "Dr. X", "x@uni.edu").ok);
 
         auto materia = m_servicioMaterias->crearMateria("Sin Asignar", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
         QVERIFY(crearPlanConMateria("31059", materia.valor.id));
 
-        QVERIFY(!m_servicio->quitarMateria("P-2300", materia.valor.id, "31059"));
+        QVERIFY(!m_servicio->quitarMateria("10002300", materia.valor.id, "31059"));
     }
 
     void quitarMateria_parametrosInvalidos_falla() {
         QVERIFY(!m_servicio->quitarMateria("", 1));
-        QVERIFY(!m_servicio->quitarMateria("P-X", 0));
+        QVERIFY(!m_servicio->quitarMateria("10000000", 0));
     }
 
     void limpiarMaterias_exitoso() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-2400", "Dr. X", "x@uni.edu").ok);
+            "10002400", "Dr. X", "x@uni.edu").ok);
 
         auto m1 = m_servicioMaterias->crearMateria("A", QString(), m_idTipoAula);
         auto m2 = m_servicioMaterias->crearMateria("B", QString(), m_idTipoAula);
@@ -869,12 +904,12 @@ private slots:
         QVERIFY(crearPlanConMateria("31059", m1.valor.id));
         QVERIFY(vincularMateriaAPlan(m_dbManager->database(), "31059", m2.valor.id));
 
-        QVERIFY(m_servicio->asignarMateria("P-2400", m1.valor.id, "31059"));
-        QVERIFY(m_servicio->asignarMateria("P-2400", m2.valor.id, "31059"));
+        QVERIFY(m_servicio->asignarMateria("10002400", m1.valor.id, "31059"));
+        QVERIFY(m_servicio->asignarMateria("10002400", m2.valor.id, "31059"));
 
-        QVERIFY(m_servicio->limpiarMaterias("P-2400"));
+        QVERIFY(m_servicio->limpiarMaterias("10002400"));
 
-        auto obtenido = m_servicio->obtenerProfesor("P-2400");
+        auto obtenido = m_servicio->obtenerProfesor("10002400");
         QVERIFY(obtenido.ok);
         QVERIFY(obtenido.valor.materias.isEmpty());
     }
@@ -887,7 +922,7 @@ private slots:
 
     void toProfesor_convierteCorrectamente() {
         ProfesorDTO dto;
-        dto.id       = "P-X";
+        dto.id       = "10000000";
         dto.nombre   = "Dr. Test";
         dto.email    = "t@uni.edu";
         dto.telefono = "555";
@@ -916,16 +951,16 @@ private slots:
 
     void obtenerTodosParaSolver() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-2500", "Dr. A", "a@uni.edu").ok);
+            "10002500", "Dr. A", "a@uni.edu").ok);
         QVERIFY(m_servicio->crearProfesor(
-            "P-2501", "Dr. B", "b@uni.edu").ok);
+            "10002501", "Dr. B", "b@uni.edu").ok);
         QVERIFY(m_servicio->agregarDisponibilidad(
-            "P-2500", franja(1, 8, 0, 10, 0)).ok);
+            "10002500", franja(1, 8, 0, 10, 0)).ok);
 
         auto materia = m_servicioMaterias->crearMateria("Mat", QString(), m_idTipoAula);
         QVERIFY(materia.ok);
         QVERIFY(crearPlanConMateria("31059", materia.valor.id));
-        QVERIFY(m_servicio->asignarMateria("P-2500", materia.valor.id, "31059"));
+        QVERIFY(m_servicio->asignarMateria("10002500", materia.valor.id, "31059"));
 
         auto profesores = m_servicio->obtenerTodosParaSolver();
         QCOMPARE(profesores.size(), 2);
@@ -946,11 +981,11 @@ private slots:
 
     void obtenerProfesorParaSolver_exitoso() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-2600", "Dr. Solver", "s@uni.edu").ok);
+            "10002600", "Dr. Solver", "s@uni.edu").ok);
         QVERIFY(m_servicio->agregarDisponibilidad(
-            "P-2600", franja(2, 14, 0, 18, 0)).ok);
+            "10002600", franja(2, 14, 0, 18, 0)).ok);
 
-        auto resultado = m_servicio->obtenerProfesorParaSolver("P-2600");
+        auto resultado = m_servicio->obtenerProfesorParaSolver("10002600");
         QVERIFY(resultado.ok);
         QCOMPARE(resultado.valor.nombre, QString("Dr. Solver"));
         QCOMPARE(resultado.valor.disponibilidad.size(), 1);
@@ -965,51 +1000,51 @@ private slots:
 
     void reemplazarDisponibilidad_exitoso() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-2700", "Dr. Reemplazo", "r@uni.edu").ok);
+            "10002700", "Dr. Reemplazo", "r@uni.edu").ok);
 
         QVector<FranjaHoraria> franjas;
         franjas.append(franja(1, 7, 0, 8, 0));
         franjas.append(franja(2, 9, 0, 10, 0));
 
         QString error;
-        QVERIFY(m_servicio->reemplazarDisponibilidad("P-2700", franjas, error));
+        QVERIFY(m_servicio->reemplazarDisponibilidad("10002700", franjas, error));
         QVERIFY2(error.isEmpty(), qPrintable(error));
 
-        auto obtenido = m_servicio->obtenerProfesor("P-2700");
+        auto obtenido = m_servicio->obtenerProfesor("10002700");
         QVERIFY(obtenido.ok);
         QCOMPARE(obtenido.valor.disponibilidad.size(), 2);
 
-        QVERIFY(m_servicio->reemplazarDisponibilidad("P-2700", {}, error));
-        QVERIFY(m_servicio->obtenerProfesor("P-2700").valor.disponibilidad.isEmpty());
+        QVERIFY(m_servicio->reemplazarDisponibilidad("10002700", {}, error));
+        QVERIFY(m_servicio->obtenerProfesor("10002700").valor.disponibilidad.isEmpty());
     }
 
     void reemplazarDisponibilidad_franjaInvalida_falla() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-2701", "Dr. Inválido", "inv@uni.edu").ok);
+            "10002701", "Dr. Inválido", "inv@uni.edu").ok);
 
         QVector<FranjaHoraria> franjas;
         franjas.append(franja(1, 10, 0, 9, 0));
 
         QString error;
-        QVERIFY(!m_servicio->reemplazarDisponibilidad("P-2701", franjas, error));
+        QVERIFY(!m_servicio->reemplazarDisponibilidad("10002701", franjas, error));
         QVERIFY(!error.isEmpty());
-        QVERIFY(m_servicio->obtenerProfesor("P-2701").valor.disponibilidad.isEmpty());
+        QVERIFY(m_servicio->obtenerProfesor("10002701").valor.disponibilidad.isEmpty());
     }
 
     void materiasSuplentes_crudYSeCarganEnObtenerProfesor() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-2800", "Dr. Suplente", "sup@uni.edu").ok);
+            "10002800", "Dr. Suplente", "sup@uni.edu").ok);
         auto mat1 = m_servicioMaterias->crearMateria("Historia", QString(), m_idTipoAula);
         auto mat2 = m_servicioMaterias->crearMateria("Geografía", QString(), m_idTipoAula);
         QVERIFY(mat1.ok && mat2.ok);
         QVERIFY(crearPlanConMateria("31059", mat1.valor.id));
         QVERIFY(vincularMateriaAPlan(m_dbManager->database(), "31059", mat2.valor.id));
 
-        QVERIFY(m_servicio->asignarMateriaSuplente("P-2800", mat1.valor.id, "31059"));
-        QVERIFY(m_servicio->asignarMateriaSuplente("P-2800", mat2.valor.id, "31059"));
-        QVERIFY(m_servicio->asignarMateriaSuplente("P-2800", mat1.valor.id, "31059")); // idempotente
+        QVERIFY(m_servicio->asignarMateriaSuplente("10002800", mat1.valor.id, "31059"));
+        QVERIFY(m_servicio->asignarMateriaSuplente("10002800", mat2.valor.id, "31059"));
+        QVERIFY(m_servicio->asignarMateriaSuplente("10002800", mat1.valor.id, "31059")); // idempotente
 
-        auto obtenido = m_servicio->obtenerProfesor("P-2800");
+        auto obtenido = m_servicio->obtenerProfesor("10002800");
         QVERIFY(obtenido.ok);
         QCOMPARE(obtenido.valor.materiasSuplentes.size(), 2);
         QVERIFY(obtenido.valor.materias.isEmpty());
@@ -1020,33 +1055,33 @@ private slots:
         seleccion.plan = QStringLiteral("31059");
         ids.append(seleccion);
         QString error;
-        QVERIFY(m_servicio->reemplazarMateriasSuplentes("P-2800", ids, error));
+        QVERIFY(m_servicio->reemplazarMateriasSuplentes("10002800", ids, error));
         QVERIFY2(error.isEmpty(), qPrintable(error));
-        obtenido = m_servicio->obtenerProfesor("P-2800");
+        obtenido = m_servicio->obtenerProfesor("10002800");
         QCOMPARE(obtenido.valor.materiasSuplentes.size(), 1);
         QCOMPARE(obtenido.valor.materiasSuplentes.first().nombre, QString("Historia"));
 
-        QVERIFY(m_servicio->limpiarMateriasSuplentes("P-2800"));
-        QVERIFY(m_servicio->obtenerProfesor("P-2800").valor.materiasSuplentes.isEmpty());
+        QVERIFY(m_servicio->limpiarMateriasSuplentes("10002800"));
+        QVERIFY(m_servicio->obtenerProfesor("10002800").valor.materiasSuplentes.isEmpty());
     }
 
     void asignarMateriaSuplente_sinPlan_falla() {
         QVERIFY(m_servicio->crearProfesor(
-            "P-2801", "Dr. Suplente", "sup2@uni.edu").ok);
+            "10002801", "Dr. Suplente", "sup2@uni.edu").ok);
         auto materia = m_servicioMaterias->crearMateria("Suplente sin plan", QString(),
                                                         m_idTipoAula);
         QVERIFY(materia.ok);
         QVERIFY(crearPlanConMateria("31059", materia.valor.id));
 
-        QVERIFY(!m_servicio->asignarMateriaSuplente("P-2801", materia.valor.id, QString()));
-        QVERIFY(m_servicio->obtenerProfesor("P-2801").valor.materiasSuplentes.isEmpty());
+        QVERIFY(!m_servicio->asignarMateriaSuplente("10002801", materia.valor.id, QString()));
+        QVERIFY(m_servicio->obtenerProfesor("10002801").valor.materiasSuplentes.isEmpty());
 
         QVector<MateriaAsignadaDTO> ids;
         MateriaAsignadaDTO seleccion;
         seleccion.id = materia.valor.id;
         ids.append(seleccion);
         QString error;
-        QVERIFY(!m_servicio->reemplazarMateriasSuplentes("P-2801", ids, error));
+        QVERIFY(!m_servicio->reemplazarMateriasSuplentes("10002801", ids, error));
         QVERIFY(!error.isEmpty());
     }
 

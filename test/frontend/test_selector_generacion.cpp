@@ -318,7 +318,7 @@ private slots:
             QCOMPARE(aniosSegundo->datosSeleccionados(), QVariantList{2});
 
             const auto creado = nucleo.crearDocente(
-                QStringLiteral("T999"), QStringLiteral("Docente Nuevo"),
+                QStringLiteral("10000999"), QStringLiteral("Docente Nuevo"),
                 QStringLiteral("t999@centro-de-prueba.edu.ve"));
             QVERIFY2(creado.ok, qPrintable(creado.mensajeError));
 
@@ -339,7 +339,7 @@ private slots:
             QCOMPARE(qobject_cast<QComboBox*>(tabla->cellWidget(filaPrimero, 3))->currentText(),
                      QStringLiteral("Mañana"));
 
-            QVERIFY(nucleo.eliminarDocente(QStringLiteral("T999")));
+            QVERIFY(nucleo.eliminarDocente(QStringLiteral("10000999")));
             vista.sincronizarDocentes();
             QCOMPARE(tabla->rowCount(), inicial);
         }

@@ -275,6 +275,11 @@ bool VersionEsquema::migrarEsquema(QSqlDatabase& db, int versionOrigen)
         migrado = Migracion::migrarV9aV10(db);
         version = 10;
     }
+    if (migrado && version < 11)
+    {
+        migrado = Migracion::migrarV10aV11(db);
+        version = 11;
+    }
 
     bool sinViolacionesFk = false;
     if (migrado)

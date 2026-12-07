@@ -15,6 +15,7 @@
 
 #include <QSettings>
 #include <QString>
+#include <QStringList>
 
 namespace PreferenciasDocenteUI {
 
@@ -47,17 +48,68 @@ inline QString clave(const QString& idDocente, const QString& campo)
     return QStringLiteral("docentes/%1/%2").arg(idDocente, campo);
 }
 
-inline Preferencia leer(const QString& idDocente)
+/// Candidatos de la clave antigua de una cédula normalizada con ceros a la
+/// izquierda: `00000001` → `1`, `01`, `001`, `0001`. Sirve para recuperar las
+/// preferencias guardadas antes de la migración v11.
+inline QStringList candidatosHeredados(const QString& idDocente)
+{
+    if (idDocente.size() < 6 || !idDocente.startsWith(QLatin1Char('0')))
+        return {};
+
+    int inicio = 0;
+    while (inicio < idDocente.size() - 1 && idDocente.at(inicio) == QLatin1Char('0'))
+        ++inicio;
+
+    const QString significativo = idDocente.mid(inicio);
+    if (significativo.isEmpty() || significativo.size() > 5)
+        return {};
+
+    QStringList candidatos;
+    for (int ancho = significativo.size(); ancho <= 5; ++ancho)
+        candidatos << significativo.rightJustified(ancho, QLatin1Char('0'));
+    return candidatos;
+}
+
+inline bool tienePreferencias(const QSettings& settings, const QString& idDocente)
+{
+    return settings.contains(clave(idDocente, QStringLiteral("turno")))
+        || settings.contains(clave(idDocente, QStringLiteral("plan")))
+        || settings.contains(clave(idDocente, QStringLiteral("anio")));
+}
+
+inline Preferencia leerDe(const QSettings& settings, const QString& idDocente)
 {
     Preferencia p;
-    if (idDocente.isEmpty())
-        return p;
-    const QSettings settings(organizacion().nombre, organizacion().aplicacion);
     p.turno = settings.value(clave(idDocente, QStringLiteral("turno"))).toString();
     p.plan = settings.value(clave(idDocente, QStringLiteral("plan"))).toString();
     p.anio = settings.value(clave(idDocente, QStringLiteral("anio")), 0).toInt();
     if (p.anio < 0)
         p.anio = 0;
+    return p;
+}
+
+inline Preferencia leer(const QString& idDocente)
+{
+    Preferencia p;
+    if (idDocente.isEmpty())
+        return p;
+
+    QSettings settings(organizacion().nombre, organizacion().aplicacion);
+    if (tienePreferencias(settings, idDocente))
+        return leerDe(settings, idDocente);
+
+    // Compatibilidad con la clave anterior a la normalización de cédulas.
+    for (const QString& heredado : candidatosHeredados(idDocente)) {
+        if (!tienePreferencias(settings, heredado))
+            continue;
+        p = leerDe(settings, heredado);
+        settings.setValue(clave(idDocente, QStringLiteral("turno")), p.turno);
+        settings.setValue(clave(idDocente, QStringLiteral("plan")), p.plan);
+        settings.setValue(clave(idDocente, QStringLiteral("anio")), p.anio);
+        settings.remove(QStringLiteral("docentes/%1").arg(heredado));
+        settings.sync();
+        break;
+    }
     return p;
 }
 
@@ -77,6 +129,8 @@ inline void eliminar(const QString& idDocente)
         return;
     QSettings settings(organizacion().nombre, organizacion().aplicacion);
     settings.remove(QStringLiteral("docentes/%1").arg(idDocente));
+    for (const QString& heredado : candidatosHeredados(idDocente))
+        settings.remove(QStringLiteral("docentes/%1").arg(heredado));
 }
 
 inline void limpiar()

@@ -2,9 +2,12 @@
 #include "backend/database/tipo_general.hpp"
 
 #include <QDebug>
+#include <QRegularExpression>
+#include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QString>
+#include <QVector>
 
 #include "common/tipo_general.hpp"
 #include "common/tipos_aula_base.hpp"
@@ -434,6 +437,123 @@ bool Migracion::migrarV9aV10(QSqlDatabase& db)
     if (!ejecutar(query, "DROP TABLE PlanEstudio_Materia")) return false;
     if (!ejecutar(query,
         "ALTER TABLE PlanEstudio_Materia_v10 RENAME TO PlanEstudio_Materia")) return false;
+
+    return true;
+}
+
+bool Migracion::migrarV10aV11(QSqlDatabase& db)
+{
+    QSqlQuery query(db);
+
+    // Las comprobaciones de FK se aplazan al commit: se actualizan primero las
+    // tablas hijas y después la clave del docente (o al revés), y solo al final
+    // deben cuadrar todas las referencias.
+    if (!ejecutar(query, QStringLiteral("PRAGMA defer_foreign_keys = ON")))
+        return false;
+
+    const QRegularExpression corta(QStringLiteral("^[0-9]{1,5}$"));
+
+    QVector<QPair<QString, QString>> cambios;
+    QSet<QString> destinos;
+
+    if (!query.exec(QStringLiteral("SELECT id FROM Profesores")))
+    {
+        qCritical() << "Error al leer las cédulas a normalizar:" << query.lastError().text();
+        return false;
+    }
+
+    while (query.next())
+    {
+        const QString id = query.value(0).toString();
+        if (!corta.match(id).hasMatch())
+            continue; // ya tiene 6–9 dígitos o es un identificador no numérico
+
+        bool soloCeros = true;
+        for (const QChar c : id)
+        {
+            if (c != QLatin1Char('0'))
+            {
+                soloCeros = false;
+                break;
+            }
+        }
+        if (soloCeros)
+        {
+            // Una cédula «0» no se puede convertir en una válida sin inventar
+            // un número; se conserva y se avisa para no bloquear la apertura.
+            qWarning() << "La cédula" << id << "es todo ceros; no se normaliza.";
+            continue;
+        }
+
+        const QString nuevo = id.rightJustified(8, QLatin1Char('0'));
+        if (nuevo == id)
+            continue;
+
+        if (destinos.contains(nuevo))
+        {
+            qCritical() << "Dos cédulas distintas se normalizan al mismo valor:"
+                        << nuevo;
+            return false;
+        }
+
+        QSqlQuery existente(db);
+        existente.prepare(QStringLiteral("SELECT 1 FROM Profesores WHERE id = :id"));
+        existente.bindValue(QStringLiteral(":id"), nuevo);
+        if (!existente.exec())
+        {
+            qCritical() << "Error al comprobar la cédula normalizada:"
+                        << existente.lastError().text();
+            return false;
+        }
+        if (existente.next())
+        {
+            qCritical() << "No se puede normalizar la cédula" << id
+                        << "porque ya existe" << nuevo;
+            return false;
+        }
+
+        destinos.insert(nuevo);
+        cambios.append({id, nuevo});
+    }
+
+    const char* const tablasHijas[] = {
+        "Disponibilidad_Profesor",
+        "Preferencia_Profesor",
+        "Profesor_Materia",
+        "Profesor_Materia_Suplente",
+    };
+
+    for (const auto& cambio : cambios)
+    {
+        for (const char* tabla : tablasHijas)
+        {
+            QSqlQuery actualizar(db);
+            actualizar.prepare(QStringLiteral(
+                "UPDATE %1 SET id_Profesor = :nuevo WHERE id_Profesor = :viejo")
+                    .arg(QString::fromLatin1(tabla)));
+            actualizar.bindValue(QStringLiteral(":nuevo"), cambio.second);
+            actualizar.bindValue(QStringLiteral(":viejo"), cambio.first);
+            if (!actualizar.exec())
+            {
+                qCritical() << "Error al actualizar" << tabla
+                            << "durante la normalización de cédulas:"
+                            << actualizar.lastError().text();
+                return false;
+            }
+        }
+
+        QSqlQuery actualizarProfesor(db);
+        actualizarProfesor.prepare(
+            QStringLiteral("UPDATE Profesores SET id = :nuevo WHERE id = :viejo"));
+        actualizarProfesor.bindValue(QStringLiteral(":nuevo"), cambio.second);
+        actualizarProfesor.bindValue(QStringLiteral(":viejo"), cambio.first);
+        if (!actualizarProfesor.exec())
+        {
+            qCritical() << "Error al normalizar la cédula" << cambio.first << ":"
+                        << actualizarProfesor.lastError().text();
+            return false;
+        }
+    }
 
     return true;
 }

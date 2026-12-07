@@ -123,6 +123,11 @@ void TeacherFormDialog::setDocentesExistentes(const QMap<QString, QString>& cedu
                                               const QString& cedulaActual) {
     m_docentesExistentes = cedulaANombre;
     m_cedulaOriginal = cedulaActual;
+    // La cédula es la identidad del docente: no se renombra desde el formulario.
+    campoCedula->setReadOnly(!cedulaActual.isEmpty());
+    campoCedula->setToolTip(cedulaActual.isEmpty()
+                                ? QString()
+                                : QStringLiteral("La cédula no se puede cambiar al editar."));
 }
 
 bool TeacherFormDialog::validarCampos() {
@@ -149,8 +154,17 @@ bool TeacherFormDialog::validarCampos() {
     } else {
         // La cédula debe ser estrictamente numérica.
         QRegularExpression regexNumeros("^[0-9]+$");
+        const bool esAlta = m_cedulaOriginal.isEmpty();
         if (!regexNumeros.match(cedula).hasMatch()) {
             errores += "• La cédula debe contener únicamente números (sin puntos, espacios ni símbolos).\n";
+            campoCedula->setStyleSheet(baseInputStyle + " QLineEdit { border: 2px solid #dc2626; }");
+            ok = false;
+        } else if (esAlta && (cedula.size() < 6 || cedula.size() > 9)) {
+            errores += "• La cédula debe tener entre 6 y 9 dígitos numéricos.\n";
+            campoCedula->setStyleSheet(baseInputStyle + " QLineEdit { border: 2px solid #dc2626; }");
+            ok = false;
+        } else if (esAlta && cedula.count(QChar('0')) == cedula.size()) {
+            errores += "• La cédula no puede ser todo ceros.\n";
             campoCedula->setStyleSheet(baseInputStyle + " QLineEdit { border: 2px solid #dc2626; }");
             ok = false;
         } else if ((m_cedulaOriginal.isEmpty() || cedula != m_cedulaOriginal)
@@ -205,6 +219,7 @@ void TeacherFormDialog::cargarDatos(const QString& cedula, const QString& nombre
                                     const QString& email, const QString& telefono) {
     campoCedula->setText(cedula);
     m_cedulaOriginal = cedula;
+    campoCedula->setReadOnly(!cedula.isEmpty());
     campoNombre->setText(nombre);
     campoEmail->setText(email);
     campoTelefono->setText(telefono);
