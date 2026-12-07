@@ -222,6 +222,29 @@ private slots:
         QVERIFY(!docenteEsTitular(prof, QStringLiteral("31060"), 1));
     }
 
+    /// Un mismo día puede declarar varios rangos de disponibilidad (antes y después del
+    /// receso): `slotsDisponibles` debe devolver la unión, no solo el primer rango.
+    void slotsDisponibles_uneRangosDelMismoDia()
+    {
+        QJsonObject o = config2_0();
+        QJsonObject profesor = o["profesores"].toArray()[0].toObject();
+        QJsonObject manana;
+        manana["dia"] = 0;
+        manana["slot"] = QJsonArray{0, 1};
+        QJsonObject tarde;
+        tarde["dia"] = 0;
+        tarde["slot"] = QJsonArray{4, 5};
+        profesor["disponibilidad"] = QJsonArray{manana, tarde};
+        o["profesores"] = QJsonArray{profesor};
+
+        const auto config = SolverConfig::fromJson(o);
+        QVERIFY2(config.ok, qPrintable(config.mensajeError));
+
+        const QVector<int> franjasDisponibles = slotsDisponibles(
+            config.valor, config.valor.cursos[0], config.valor.profesores[0], 0);
+        QCOMPARE(franjasDisponibles, (QVector<int>{0, 1, 4, 5}));
+    }
+
     // ─── segmentosTurno ───
 
     void segmentosTurno_mananaCortaEnSlot1()

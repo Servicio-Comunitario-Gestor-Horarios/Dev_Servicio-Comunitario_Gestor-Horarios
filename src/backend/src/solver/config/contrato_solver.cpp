@@ -172,8 +172,11 @@ QVector<int> slotsDisponibles(const SolverConfig& config, const CursoSolverConfi
         prof.turno.isEmpty() ? QVector<int>() : slotsTurno(config, prof.turno);
 
     QVector<int> dispDia;
+    // Un docente puede declarar varios rangos el mismo día (por ejemplo, antes y después del
+    // receso). Se unen todos: quedarse con el primero recortaba su disponibilidad real.
     for (const Disponibilidad& disp : prof.disponibilidad)
-        if (disp.dia == dia) { dispDia = disp.slot; break; }
+        if (disp.dia == dia)
+            dispDia += disp.slot;
 
     for (int s : slotsCurso) {
         if (!dispDia.contains(s)) continue;                                     // disponibilidad

@@ -68,6 +68,8 @@ candidato elegible** y los compara con las franjas reales en las que puede dar c
 (unión de `slotsDisponibles` de esos cursos, respetando turno y disponibilidad).
 
 - Es una condición **necesaria**: un docente solo puede dar una clase por franja.
+- La unión incluye **todos** los rangos declarados para un mismo día (por ejemplo, antes y
+  después del receso), no solo el primero.
 - No compara contra `horas_aula`: el exceso de horas es blando y no convierte el modelo
   en infactible.
 - Informa **todos** los docentes afectados en un mismo mensaje, no solo el primero.
